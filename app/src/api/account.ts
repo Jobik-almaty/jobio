@@ -1,7 +1,7 @@
 import { api } from './client';
 import type { Tier } from './chat';
 
-export type CatalogItem = { tier: Tier; priceUsd: number; credits: number; features: string[] };
+export type CatalogItem = { tier: Tier; priceUsd: number; credits: number; assistant: string; features: string[] };
 export type SubInfo = { subscription: { tier: Tier; credits: number; periodResetAt: string }; catalog: CatalogItem[] };
 
 export const getSubscription = (token: string) => api<SubInfo>('/subscription', { token });

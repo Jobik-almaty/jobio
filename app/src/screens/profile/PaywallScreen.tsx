@@ -33,6 +33,7 @@ export function PaywallScreen() {
                 <Text style={{ color: colors.text, fontSize: font.h3, fontWeight: '700' }}>{item.tier}</Text>
                 <Text style={{ color: colors.accent, fontSize: font.body }}>{item.priceUsd === 0 ? 'Free' : `$${item.priceUsd}/мес`}</Text>
               </View>
+              <Text style={{ color: colors.text, fontSize: font.body }}>ИИ-помощник: {item.assistant}</Text>
               <Text style={{ color: colors.textMuted, fontSize: font.small }}>{item.credits} кредитов/мес</Text>
               {item.features.map((f) => (
                 <Text key={f} style={{ color: colors.textMuted, fontSize: font.small }}>• {f}</Text>

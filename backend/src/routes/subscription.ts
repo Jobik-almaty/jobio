@@ -4,11 +4,13 @@ import { getSubscription } from '../lib/credits.js';
 import { TIER_CREDITS } from '../lib/tiers.js';
 
 // Каталог тарифов для paywall.
+// `assistant` — пользовательский уровень ИИ-помощника (вместо тех. имени модели).
+// Маппинг на модели задаётся в lib/tiers.ts (chooseModel): Стажёр→Haiku, Специалист/Профи→Sonnet (+Opus на сложном у Профи), Эксперт→Opus.
 const CATALOG = [
-  { tier: 'FREE', priceUsd: 0, credits: TIER_CREDITS.FREE, features: ['ИИ на Haiku', 'Базовый поиск вакансий'] },
-  { tier: 'START', priceUsd: 4.99, credits: TIER_CREDITS.START, features: ['ИИ на Sonnet', 'Вакансии без лимита', 'Визовый помощник'] },
-  { tier: 'PRO', priceUsd: 9.99, credits: TIER_CREDITS.PRO, features: ['ИИ на Opus для сложного', 'CV-генератор', 'Визовый трекер'] },
-  { tier: 'PREMIUM', priceUsd: 19.99, credits: TIER_CREDITS.PREMIUM, features: ['«Безлимит» ИИ', 'Хранилище 2 ГБ', 'Всё включено'] },
+  { tier: 'FREE', priceUsd: 0, credits: TIER_CREDITS.FREE, assistant: 'Стажёр', features: ['Базовый поиск вакансий'] },
+  { tier: 'START', priceUsd: 4.99, credits: TIER_CREDITS.START, assistant: 'Специалист', features: ['Вакансии без лимита', 'Визовый помощник'] },
+  { tier: 'PRO', priceUsd: 9.99, credits: TIER_CREDITS.PRO, assistant: 'Профи', features: ['Усиленный ИИ на сложных задачах', 'CV-генератор', 'Визовый трекер'] },
+  { tier: 'PREMIUM', priceUsd: 19.99, credits: TIER_CREDITS.PREMIUM, assistant: 'Эксперт', features: ['«Безлимит» ИИ', 'Хранилище 2 ГБ', 'Всё включено'] },
 ] as const;
 
 const PERIOD_MS = 30 * 24 * 60 * 60 * 1000;

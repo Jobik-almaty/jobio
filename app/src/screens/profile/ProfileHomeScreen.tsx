@@ -18,6 +18,8 @@ export function ProfileHomeScreen({ navigation }: Props) {
 
   const p = profile.data?.profile;
   const name = [p?.firstName, p?.lastName].filter(Boolean).join(' ') || 'Без имени';
+  const currentTier = sub.data?.subscription.tier;
+  const assistant = sub.data?.catalog.find((c) => c.tier === currentTier)?.assistant;
 
   return (
     <Screen>
@@ -26,8 +28,11 @@ export function ProfileHomeScreen({ navigation }: Props) {
 
         <Card onPress={() => navigation.navigate('Paywall')}>
           <Text style={{ color: colors.accent, fontSize: font.h3, fontWeight: '700' }}>
-            {sub.data?.subscription.tier ?? '…'} · {sub.data?.subscription.credits ?? 0} кредитов
+            {currentTier ?? '…'} · {sub.data?.subscription.credits ?? 0} кредитов
           </Text>
+          {assistant ? (
+            <Text style={{ color: colors.text, fontSize: font.small }}>ИИ-помощник: {assistant}</Text>
+          ) : null}
           <Text style={{ color: colors.textMuted, fontSize: font.small }}>Управлять тарифом →</Text>
         </Card>
 
