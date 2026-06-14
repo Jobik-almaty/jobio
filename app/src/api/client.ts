@@ -42,6 +42,11 @@ function runRefresh(): Promise<string | null> {
   return refreshing;
 }
 
+// Публичный доступ к рефрешу для не-fetch путей (например, SSE-стрим чата через XHR).
+export function refreshAuthToken(): Promise<string | null> {
+  return runRefresh();
+}
+
 export async function api<T>(path: string, opts: Options = {}, _retried = false): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     method: opts.method ?? 'GET',
