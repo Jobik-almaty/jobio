@@ -1,8 +1,12 @@
 import { useState } from 'react';
 import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
-import { Button, Card, ErrorText, Screen, Subtitle, Title } from '../ui';
+import { WebView } from 'react-native-webview';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+import { Button, ErrorText, Screen, Subtitle, Title } from '../ui';
 import { useAuth } from '../../store/auth';
 import { generateCv } from '../../api/account';
+import { buildCvDocument } from '../../lib/cvHtml';
 import { humanError } from '../../lib/errors';
 import { colors, font } from '../../theme';
 
@@ -15,19 +19,36 @@ const STANDARDS: { key: 'europass' | 'us' | 'uk'; label: string }[] = [
 export function CvScreen() {
   const token = useAuth((s) => s.accessToken)!;
   const [standard, setStandard] = useState<'europass' | 'us' | 'uk'>('europass');
-  const [cv, setCv] = useState('');
+  const [cvHtml, setCvHtml] = useState('');
   const [loading, setLoading] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [error, setError] = useState('');
 
   async function generate() {
-    setError(''); setLoading(true); setCv('');
+    setError(''); setLoading(true); setCvHtml('');
     try {
       const res = await generateCv(token, standard);
-      setCv(res.cv);
+      setCvHtml(res.cv);
     } catch (e) {
       setError(humanError(e));
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function sharePdf() {
+    setError(''); setSharing(true);
+    try {
+      const { uri } = await Print.printToFileAsync({ html: buildCvDocument(cvHtml) });
+      if (!(await Sharing.isAvailableAsync())) {
+        setError('Шеринг недоступен на этом устройстве');
+        return;
+      }
+      await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: 'Резюме PDF' });
+    } catch (e) {
+      setError(humanError(e));
+    } finally {
+      setSharing(false);
     }
   }
 
@@ -44,11 +65,14 @@ export function CvScreen() {
           ))}
         </View>
         <ErrorText>{error}</ErrorText>
-        <Button label={loading ? 'Генерирую…' : 'Сгенерировать CV'} onPress={generate} disabled={loading} />
-        {cv ? (
-          <Card>
-            <Text style={{ color: colors.text, fontSize: font.body, lineHeight: 21 }}>{cv}</Text>
-          </Card>
+        <Button label={loading ? 'Генерирую…' : cvHtml ? 'Сгенерировать заново' : 'Сгенерировать CV'} onPress={generate} disabled={loading} />
+        {cvHtml ? (
+          <>
+            <View style={{ height: 520, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: colors.border, backgroundColor: '#fff' }}>
+              <WebView originWhitelist={['*']} source={{ html: buildCvDocument(cvHtml) }} style={{ backgroundColor: '#fff' }} />
+            </View>
+            <Button label={sharing ? 'Готовлю PDF…' : 'Поделиться PDF'} onPress={sharePdf} disabled={sharing} />
+          </>
         ) : null}
       </ScrollView>
     </Screen>

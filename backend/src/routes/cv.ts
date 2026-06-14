@@ -27,12 +27,16 @@ export async function cvRoutes(app: FastifyInstance): Promise<void> {
     if (!profile) return reply.code(400).send({ error: 'NoProfile', message: 'Заполните профиль перед генерацией CV' });
 
     const model = chooseModel('cv', sub.tier);
-    const system = `Ты — ассистент по составлению резюме. Сгенерируй профессиональное резюме в формате ${STANDARDS[parsed.data.standard]}. Только текст резюме, без комментариев. Структурируй по секциям.`;
+    const system = `Ты — ассистент по составлению резюме. Сгенерируй профессиональное резюме в формате ${STANDARDS[parsed.data.standard]}.
+Верни ТОЛЬКО HTML-фрагмент тела резюме — без markdown, без \`\`\`, без тегов <html>, <head>, <body> и без inline-стилей.
+Разметка: <h1> для ФИО кандидата, <h2> для названий секций, <p> для абзацев, <ul><li> для списков, <strong> для подчёркивания. Пиши на языке данных кандидата.`;
     const userMsg = `Данные кандидата (JSON):\n${JSON.stringify(profile, null, 2)}`;
 
     const result = await streamCompletion({ model, system, messages: [{ role: 'user', content: userMsg }], onText: () => {} });
+    // Подстраховка: убираем возможные ```html … ``` ограждения вокруг ответа модели.
+    const html = result.text.replace(/^\s*```(?:html)?\s*/i, '').replace(/\s*```\s*$/i, '').trim();
     const remaining = await debitCredits(app.prisma, userId, cost);
 
-    return { cv: result.text, standard: parsed.data.standard, model, creditsSpent: cost, creditsRemaining: remaining };
+    return { cv: html, standard: parsed.data.standard, model, creditsSpent: cost, creditsRemaining: remaining };
   });
 }
