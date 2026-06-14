@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Builds
+dist/
+build/
+.expo/
+web-build/
+
+# Env & secrets
+.env
+.env.local
+.env.*.local
+*.pem
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS
+.DS_Store
+
+# IDE
+.idea/
+.vscode/
+
+# Prisma
+backend/prisma/*.db
+
+# Native
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+ios/
+android/

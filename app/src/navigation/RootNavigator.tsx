@@ -1,0 +1,132 @@
+// Корневое ветвление навигации:
+//   loading              → сплэш
+//   signedOut            → AuthStack (Welcome / SignIn / SignUp)
+//   signedIn, !onboarded → OnboardingScreen
+//   signedIn, onboarded  → основные табы
+import { useEffect } from 'react';
+import { ActivityIndicator, Text, View } from 'react-native';
+import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { useAuth } from '../store/auth';
+import { colors } from '../theme';
+import type { AuthStackParamList, GuideStackParamList, ProfileStackParamList } from './types';
+import { WelcomeScreen } from '../screens/auth/WelcomeScreen';
+import { SignInScreen } from '../screens/auth/SignInScreen';
+import { SignUpScreen } from '../screens/auth/SignUpScreen';
+import { OnboardingScreen } from '../screens/onboarding/OnboardingScreen';
+import { ChatScreen } from '../screens/main/ChatScreen';
+import { JobsScreen } from '../screens/main/JobsScreen';
+import { CommunityScreen } from '../screens/main/CommunityScreen';
+import { GuideHomeScreen } from '../screens/guide/GuideHomeScreen';
+import { CountriesScreen } from '../screens/guide/CountriesScreen';
+import { CountryDetailScreen } from '../screens/guide/CountryDetailScreen';
+import { VisaScreen } from '../screens/guide/VisaScreen';
+import { ProfileHomeScreen } from '../screens/profile/ProfileHomeScreen';
+import { EditProfileScreen } from '../screens/profile/EditProfileScreen';
+import { DocumentsScreen } from '../screens/profile/DocumentsScreen';
+import { CvScreen } from '../screens/profile/CvScreen';
+import { PaywallScreen } from '../screens/profile/PaywallScreen';
+
+const RootStack = createNativeStackNavigator();
+const AuthStack = createNativeStackNavigator<AuthStackParamList>();
+const GuideStack = createNativeStackNavigator<GuideStackParamList>();
+const ProfileStack = createNativeStackNavigator<ProfileStackParamList>();
+const Tab = createBottomTabNavigator();
+
+const navTheme = {
+  ...DefaultTheme,
+  colors: { ...DefaultTheme.colors, background: colors.bg, card: colors.surface, text: colors.text, border: colors.border, primary: colors.primary },
+};
+
+// Стиль шапки для внутренних экранов стеков (с кнопкой «назад»).
+const innerHeader = { headerShown: true, headerStyle: { backgroundColor: colors.bg }, headerTintColor: colors.text, headerTitle: '' } as const;
+
+const TAB_ICON: Record<string, string> = { Чат: '💬', Вакансии: '💼', Гид: '🌍', Сообщество: '👥', Профиль: '👤' };
+
+function Splash() {
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
+      <ActivityIndicator color={colors.primary} size="large" />
+    </View>
+  );
+}
+
+function AuthFlow() {
+  return (
+    <AuthStack.Navigator screenOptions={{ headerShown: false }}>
+      <AuthStack.Screen name="Welcome" component={WelcomeScreen} />
+      <AuthStack.Screen name="SignIn" component={SignInScreen} />
+      <AuthStack.Screen name="SignUp" component={SignUpScreen} />
+    </AuthStack.Navigator>
+  );
+}
+
+function GuideFlow() {
+  return (
+    <GuideStack.Navigator>
+      <GuideStack.Screen name="GuideHome" component={GuideHomeScreen} options={{ headerShown: false }} />
+      <GuideStack.Screen name="Countries" component={CountriesScreen} options={innerHeader} />
+      <GuideStack.Screen name="CountryDetail" component={CountryDetailScreen} options={innerHeader} />
+      <GuideStack.Screen name="Visa" component={VisaScreen} options={innerHeader} />
+    </GuideStack.Navigator>
+  );
+}
+
+function ProfileFlow() {
+  return (
+    <ProfileStack.Navigator>
+      <ProfileStack.Screen name="ProfileHome" component={ProfileHomeScreen} options={{ headerShown: false }} />
+      <ProfileStack.Screen name="EditProfile" component={EditProfileScreen} options={innerHeader} />
+      <ProfileStack.Screen name="Documents" component={DocumentsScreen} options={innerHeader} />
+      <ProfileStack.Screen name="Cv" component={CvScreen} options={innerHeader} />
+      <ProfileStack.Screen name="Paywall" component={PaywallScreen} options={innerHeader} />
+    </ProfileStack.Navigator>
+  );
+}
+
+function MainTabs() {
+  return (
+    <Tab.Navigator
+      screenOptions={({ route }) => ({
+        headerShown: false,
+        tabBarActiveTintColor: colors.primary,
+        tabBarInactiveTintColor: colors.textMuted,
+        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
+        tabBarIcon: ({ color }) => <Text style={{ fontSize: 18, color }}>{TAB_ICON[route.name]}</Text>,
+      })}
+    >
+      <Tab.Screen name="Чат" component={ChatScreen} />
+      <Tab.Screen name="Вакансии" component={JobsScreen} />
+      <Tab.Screen name="Гид" component={GuideFlow} />
+      <Tab.Screen name="Сообщество" component={CommunityScreen} />
+      <Tab.Screen name="Профиль" component={ProfileFlow} />
+    </Tab.Navigator>
+  );
+}
+
+export function RootNavigator() {
+  const status = useAuth((s) => s.status);
+  const onboarded = useAuth((s) => s.onboarded);
+  const bootstrap = useAuth((s) => s.bootstrap);
+
+  useEffect(() => {
+    bootstrap();
+  }, [bootstrap]);
+
+  return (
+    <NavigationContainer theme={navTheme}>
+      <RootStack.Navigator screenOptions={{ headerShown: false }}>
+        {status === 'loading' ? (
+          <RootStack.Screen name="Splash" component={Splash} />
+        ) : status === 'signedOut' ? (
+          <RootStack.Screen name="Auth" component={AuthFlow} />
+        ) : !onboarded ? (
+          <RootStack.Screen name="Onboarding" component={OnboardingScreen} />
+        ) : (
+          <RootStack.Screen name="Main" component={MainTabs} />
+        )}
+      </RootStack.Navigator>
+    </NavigationContainer>
+  );
+}

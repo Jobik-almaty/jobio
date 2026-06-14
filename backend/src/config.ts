@@ -1,0 +1,25 @@
+// Конфигурация из переменных окружения. Без жёсткой валидации секретов,
+// чтобы сервер поднимался в dev даже до настройки всех интеграций.
+
+// Подгружаем .env для dev/prod. В тестах пропускаем — там переменные (DATABASE_URL
+// на встраиваемый PGlite и пр.) задаются инлайн и не должны перетираться файлом.
+if (process.env.NODE_ENV !== 'test') {
+  try {
+    process.loadEnvFile();
+  } catch {
+    // .env отсутствует — работаем на переменных окружения и дефолтах
+  }
+}
+
+export const config = {
+  env: process.env.NODE_ENV ?? 'development',
+  port: Number(process.env.PORT ?? 3000),
+  host: process.env.HOST ?? '0.0.0.0',
+  jwtSecret: process.env.JWT_SECRET ?? 'dev-insecure-secret-change-me',
+  jwtAccessTtl: process.env.JWT_ACCESS_TTL ?? '1h',
+  jwtRefreshTtl: process.env.JWT_REFRESH_TTL ?? '30d',
+  anthropicApiKey: process.env.ANTHROPIC_API_KEY ?? '',
+  redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
+} as const;
+
+export const isProd = config.env === 'production';

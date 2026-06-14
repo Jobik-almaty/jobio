@@ -1,0 +1,34 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { getSubscription } from '../lib/credits.js';
+import { TIER_CREDITS } from '../lib/tiers.js';
+
+// Каталог тарифов для paywall.
+const CATALOG = [
+  { tier: 'FREE', priceUsd: 0, credits: TIER_CREDITS.FREE, features: ['ИИ на Haiku', 'Базовый поиск вакансий'] },
+  { tier: 'START', priceUsd: 4.99, credits: TIER_CREDITS.START, features: ['ИИ на Sonnet', 'Вакансии без лимита', 'Визовый помощник'] },
+  { tier: 'PRO', priceUsd: 9.99, credits: TIER_CREDITS.PRO, features: ['ИИ на Opus для сложного', 'CV-генератор', 'Визовый трекер'] },
+  { tier: 'PREMIUM', priceUsd: 19.99, credits: TIER_CREDITS.PREMIUM, features: ['«Безлимит» ИИ', 'Хранилище 2 ГБ', 'Всё включено'] },
+] as const;
+
+const PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
+
+export async function subscriptionRoutes(app: FastifyInstance): Promise<void> {
+  app.get('/subscription', { preHandler: [app.authenticate] }, async (req) => {
+    const sub = await getSubscription(app.prisma, req.user.sub);
+    return { subscription: { tier: sub.tier, credits: sub.credits, periodResetAt: sub.periodResetAt }, catalog: CATALOG };
+  });
+
+  // Смена тарифа. ВНИМАНИЕ: это мок — реальная оплата идёт через In-App Purchase
+  // (Apple/Google). Здесь только переключение для разработки/демо.
+  app.post('/subscription/change', { preHandler: [app.authenticate] }, async (req, reply) => {
+    const parsed = z.object({ tier: z.enum(['FREE', 'START', 'PRO', 'PREMIUM']) }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'ValidationError' });
+    await getSubscription(app.prisma, req.user.sub); // гарантируем наличие подписки
+    const subscription = await app.prisma.subscription.update({
+      where: { userId: req.user.sub },
+      data: { tier: parsed.data.tier, credits: TIER_CREDITS[parsed.data.tier], periodResetAt: new Date(Date.now() + PERIOD_MS) },
+    });
+    return { subscription: { tier: subscription.tier, credits: subscription.credits, periodResetAt: subscription.periodResetAt } };
+  });
+}

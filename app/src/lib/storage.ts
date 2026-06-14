@@ -1,0 +1,23 @@
+// Безопасное хранение токенов (Keychain на iOS / Keystore на Android).
+import * as SecureStore from 'expo-secure-store';
+
+const ACCESS = 'jobio.accessToken';
+const REFRESH = 'jobio.refreshToken';
+
+export async function saveTokens(accessToken: string, refreshToken: string): Promise<void> {
+  await SecureStore.setItemAsync(ACCESS, accessToken);
+  await SecureStore.setItemAsync(REFRESH, refreshToken);
+}
+
+export async function getAccessToken(): Promise<string | null> {
+  return SecureStore.getItemAsync(ACCESS);
+}
+
+export async function getRefreshToken(): Promise<string | null> {
+  return SecureStore.getItemAsync(REFRESH);
+}
+
+export async function clearTokens(): Promise<void> {
+  await SecureStore.deleteItemAsync(ACCESS);
+  await SecureStore.deleteItemAsync(REFRESH);
+}

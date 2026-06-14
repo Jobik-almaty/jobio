@@ -1,0 +1,307 @@
+// Jobio — схема данных (ERD).
+// Покрывает ядро MVP: аутентификация, профиль, онбординг, документы, чат, вакансии.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────
+// Аутентификация
+// ─────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(cuid())
+  email        String?  @unique
+  phone        String?  @unique
+  passwordHash String?
+  googleId     String?  @unique
+  appleId      String?  @unique
+  locale       Locale   @default(RU)
+  role         Role     @default(USER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  profile      Profile?
+  onboarding   Onboarding?
+  subscription Subscription?
+  documents    Document[]
+  chatThreads  ChatThread[]
+  savedJobs    SavedJob[]
+  visaTasks    VisaTask[]
+  posts        CommunityPost[]
+  refreshTokens RefreshToken[]
+}
+
+// ─────────────────────────────────────────────
+// Подписка и кредиты ИИ
+// ─────────────────────────────────────────────
+
+model Subscription {
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tier          Tier      @default(FREE)
+  status        SubStatus @default(ACTIVE)
+  credits       Int       @default(30) // остаток кредитов в текущем периоде
+  periodResetAt DateTime               // когда начисляется новая порция
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────────
+// Профиль пользователя (контекст для ИИ)
+// ─────────────────────────────────────────────
+
+model Profile {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Личные данные
+  firstName   String?
+  lastName    String?
+  photoUrl    String?
+  birthDate   DateTime?
+  citizenship String?
+  languages   String[] @default([])
+
+  // Профессия
+  occupation     String?
+  experienceYears Int?
+  skills         String[] @default([])
+  portfolioUrl   String?
+  education      String?
+
+  // Документы (статусы; файлы — в Document)
+  passportStatus PassportStatus @default(NONE)
+  passportSeries String?
+  passportExpiry DateTime?
+
+  // Финансы
+  relocationBudget Int?
+  salaryMin        Int?
+  salaryMax        Int?
+  currency         String @default("USD")
+
+  // Цели
+  goal            RelocationGoal?
+  targetCountry   String?
+  targetMoveDate  DateTime?
+  desiredVisaType String?
+
+  // Интересы
+  hobbies         String[] @default([])
+  climatePref     String?
+  citySizePref    String?
+
+  // Семья
+  familyStatus FamilyStatus @default(SINGLE)
+  childrenCount Int         @default(0)
+  childrenAges  Int[]       @default([])
+
+  updatedAt DateTime @updatedAt
+}
+
+// ─────────────────────────────────────────────
+// Онбординг (5 шагов, автосохранение)
+// ─────────────────────────────────────────────
+
+model Onboarding {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentStep Int      @default(1)
+  completed   Boolean  @default(false)
+  // Промежуточные ответы по шагам до переноса в Profile
+  answers     Json     @default("{}")
+  updatedAt   DateTime @updatedAt
+}
+
+// ─────────────────────────────────────────────
+// Хранилище документов
+// ─────────────────────────────────────────────
+
+model Document {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category  DocumentCategory
+  fileName  String
+  fileUrl   String
+  mimeType  String
+  sizeBytes Int
+  expiresAt DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────────
+// ИИ-чат
+// ─────────────────────────────────────────────
+
+model ChatThread {
+  id        String        @id @default(cuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String?
+  createdAt DateTime      @default(now())
+  messages  ChatMessage[]
+
+  @@index([userId])
+}
+
+model ChatMessage {
+  id          String      @id @default(cuid())
+  threadId    String
+  thread      ChatThread  @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  role        MessageRole
+  content     String
+  model       String?     // модель, сгенерировавшая ответ (для ASSISTANT)
+  creditsCost Int         @default(0) // сколько кредитов списано за это сообщение
+  createdAt   DateTime    @default(now())
+
+  @@index([threadId])
+}
+
+// ─────────────────────────────────────────────
+// Вакансии (избранное)
+// ─────────────────────────────────────────────
+
+model SavedJob {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  externalId  String   // id вакансии у провайдера (LinkedIn/Indeed)
+  source      String
+  title       String
+  company     String
+  location    String?
+  salary      String?
+  relocation  Boolean  @default(false)
+  url         String
+  payload     Json?    // полный сырой ответ провайдера
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, source, externalId])
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────────
+// Визовый трекер (Фаза 1)
+// ─────────────────────────────────────────────
+
+model VisaTask {
+  id        String     @id @default(cuid())
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  visaType  String     // тип визы, к которому относится задача
+  label     String     // что нужно сделать/собрать
+  status    TaskStatus @default(TODO)
+  createdAt DateTime   @default(now())
+
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────────
+// Сообщество — истории переезда (Фаза 1)
+// ─────────────────────────────────────────────
+
+model CommunityPost {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  country   String
+  city      String?
+  title     String
+  body      String
+  createdAt DateTime @default(now())
+
+  @@index([country])
+}
+
+// ─────────────────────────────────────────────
+// Перечисления
+// ─────────────────────────────────────────────
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+enum Role {
+  USER
+  EMPLOYER
+  ADMIN
+}
+
+enum Tier {
+  FREE
+  START
+  PRO
+  PREMIUM
+}
+
+enum SubStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+}
+
+enum Locale {
+  RU
+  EN
+  KK
+}
+
+enum RelocationGoal {
+  WORK
+  STUDY
+  BUSINESS
+  PERSONAL
+  FAMILY_REUNION
+}
+
+enum PassportStatus {
+  VALID
+  EXPIRED
+  NONE
+}
+
+enum FamilyStatus {
+  SINGLE
+  COUPLE
+  FAMILY_WITH_KIDS
+}
+
+enum DocumentCategory {
+  PASSPORT
+  DIPLOMA
+  EMPLOYMENT_RECORD
+  REFERENCE_LETTER
+  CERTIFICATE
+  OTHER
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}

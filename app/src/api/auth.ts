@@ -1,0 +1,41 @@
+// Вызовы auth-эндпоинтов backend.
+import { api } from './client';
+
+export type Locale = 'RU' | 'EN' | 'KK';
+
+export type AuthUser = {
+  id: string;
+  email: string | null;
+  phone: string | null;
+  locale: Locale;
+  role: string;
+};
+
+export type AuthResponse = {
+  user: AuthUser;
+  accessToken: string;
+  refreshToken: string;
+};
+
+export function register(email: string, password: string, locale?: Locale) {
+  return api<AuthResponse>('/auth/register', { method: 'POST', body: { email, password, locale } });
+}
+
+export function login(email: string, password: string) {
+  return api<AuthResponse>('/auth/login', { method: 'POST', body: { email, password } });
+}
+
+export function fetchMe(token: string) {
+  return api<{ user: AuthUser }>('/auth/me', { token });
+}
+
+export function refreshTokens(refreshToken: string) {
+  return api<{ accessToken: string; refreshToken: string }>('/auth/refresh', {
+    method: 'POST',
+    body: { refreshToken },
+  });
+}
+
+export function logout(refreshToken: string) {
+  return api<void>('/auth/logout', { method: 'POST', body: { refreshToken } });
+}
