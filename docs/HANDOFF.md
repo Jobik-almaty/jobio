@@ -1,7 +1,7 @@
 # Jobio — Handoff (состояние проекта)
 
 > Этот файл — точка входа для новой сессии. Прочитай его целиком, и ты в контексте.
-> Дата последнего обновления: 2026-06-14.
+> Дата последнего обновления: 2026-06-14 (сессия: git, Neon, iOS-симулятор).
 
 ## Что это
 **Jobio** — мобильное приложение для международной релокации с ИИ-помощником в ядре.
@@ -42,6 +42,10 @@ npm run ai:ping      # проверка ANTHROPIC_API_KEY и баланса (1 �
 ```
 Тесты гоняются на **встраиваемом PGlite** (без установки Postgres) — см. `memory/jobio-local-db-testing.md`.
 
+### Запуск вживую (dev) — настроено в сессии 2026-06-14
+- **БД:** облачный **Neon** (Postgres). `DATABASE_URL` в `backend/.env` — прямое (unpooled) подключение `...neon.tech/neondb?sslmode=require` (без `-pooler`: транзакционный пулер ломает prepared statements Prisma). Схема применена миграцией `prisma/migrations/20260614102639_init` (в git). Реальные данные персистятся (auth проверен сквозняком).
+- **iOS-симулятор:** работает. Поставлен полный **Xcode** + iOS 26.5 runtime. Запуск: симулятор `iPhone 17 Pro`, затем в `app/` — `npx expo start --ios` (без `CI=1` — иначе CLI выходит на «Fetching Expo Go» и не доустанавливает Expo Go). Бандл 1034 модуля, app ходит в backend по LAN (`exp://<lan-ip>:8081`, API на `localhost:3000`).
+
 ## Важные тех-нюансы (не потерять время)
 1. Prisma + PGlite требует `?sslmode=disable` в DATABASE_URL (иначе P1001).
 2. Нельзя два PrismaClient над одним PGlite (коллизия prepared statements). Тесты — in-process через `fastify.inject`, один `app.prisma`. SSE из inject приходит в `res.payload`.
@@ -49,9 +53,10 @@ npm run ai:ping      # проверка ANTHROPIC_API_KEY и баланса (1 �
 4. ИИ-стаб: пустой `ANTHROPIC_API_KEY` или `AI_FAKE=1` → ответы-заглушки без вызова Claude (`lib/ai.ts`).
 
 ## Следующие шаги
-1. **Завтра:** Сергей подключает ключ Anthropic (+$5 на баланс) → `ANTHROPIC_API_KEY` в `backend/.env` → `npm run ai:ping` → живой ИИ.
-2. Живой прогон чата/CV, запуск в iOS-симуляторе.
-3. Деплой: backend на Railway/Render (нужен реальный Postgres + env), app через EAS.
+1. **Ключ Anthropic** (+$5 на баланс) → `ANTHROPIC_API_KEY` в `backend/.env` → `npm run ai:ping` → живой прогон чата/CV (сейчас работают на ИИ-заглушке). Единственный незакрытый шаг для полной демонстрации.
+2. Деплой: backend на Railway/Render (Neon как БД уже есть → переиспользовать `DATABASE_URL`), app через EAS.
+
+**Сделано в сессии 2026-06-14:** первый git-коммит (вся работа была untracked), тесты 83/83 зелёные + `dist` собран, подключён Neon + миграция, backend поднят вживую, iOS-симулятор запущен с приложением, сквозной auth app↔backend↔Neon проверен.
 
 ## Отложено (нужны внешние сервисы/креденшелы)
 Карты+транспорт · realtime-чаты/группы · meetups · B2B-кабинет · push (APNs/FCM) · реальная загрузка файлов в S3/R2 · живой job-API · реальный IAP · OAuth Google/Apple/phone.
