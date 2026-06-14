@@ -18,7 +18,7 @@ export async function jobsRoutes(app: FastifyInstance): Promise<void> {
   // Поиск вакансий (фильтры: запрос, страна, релокация).
   app.get('/jobs', { preHandler: [app.authenticate] }, async (req) => {
     const q = req.query as { query?: string; country?: string; relocation?: string };
-    const jobs = searchJobs({ query: q.query, country: q.country, relocation: q.relocation === 'true' });
+    const jobs = await searchJobs({ query: q.query, country: q.country, relocation: q.relocation === 'true' });
     return { jobs };
   });
 

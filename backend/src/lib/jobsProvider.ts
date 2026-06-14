@@ -1,5 +1,5 @@
-// Провайдер вакансий. Сейчас — синтетические данные; интерфейс готов под замену
-// реальным агрегатором (LinkedIn/Indeed/SerpApi) без изменения роутов.
+// Провайдер вакансий. В рантайме — живой Remotive API (бесплатно, без ключа);
+// в тестах и при сбое сети — синтетический мок (детерминированный, офлайн).
 export type JobPosting = {
   externalId: string;
   source: string;
@@ -25,7 +25,50 @@ const CITIES: Record<string, string[]> = {
 
 export type JobQuery = { query?: string; country?: string; relocation?: boolean };
 
-export function searchJobs(q: JobQuery): JobPosting[] {
+// Точка входа роутов. В тестах и при недоступности Remotive — детерминированный мок.
+export async function searchJobs(q: JobQuery): Promise<JobPosting[]> {
+  if (process.env.NODE_ENV === 'test') return searchJobsMock(q);
+  try {
+    return await searchRemotive(q);
+  } catch (err) {
+    console.warn('[jobs] Remotive недоступен, отдаю мок:', (err as Error).message);
+    return searchJobsMock(q);
+  }
+}
+
+type RemotiveJob = {
+  id: number;
+  url: string;
+  title: string;
+  company_name: string;
+  candidate_required_location: string;
+  salary: string;
+};
+
+// Живой источник вакансий — Remotive (ремоут-вакансии, без ключа).
+async function searchRemotive(q: JobQuery): Promise<JobPosting[]> {
+  const params = new URLSearchParams({ limit: '40' });
+  if (q.query) params.set('search', q.query);
+  const res = await fetch(`https://remotive.com/api/remote-jobs?${params.toString()}`, {
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Remotive ${res.status}`);
+  const data = (await res.json()) as { jobs: RemotiveJob[] };
+  return data.jobs.slice(0, 40).map((j) => ({
+    externalId: String(j.id),
+    source: 'remotive',
+    title: j.title,
+    company: j.company_name,
+    location: j.candidate_required_location || 'Remote',
+    country: (q.country ?? '').toUpperCase(),
+    salary: j.salary || '—',
+    relocation: true, // ремоут — без обязательного переезда
+    language: 'English',
+    url: j.url,
+  }));
+}
+
+function searchJobsMock(q: JobQuery): JobPosting[] {
   const countries = q.country ? [q.country.toUpperCase()] : Object.keys(CITIES);
   const out: JobPosting[] = [];
   let n = 0;
