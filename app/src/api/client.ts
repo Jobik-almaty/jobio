@@ -20,7 +20,29 @@ type Options = {
   token?: string | null;
 };
 
-export async function api<T>(path: string, opts: Options = {}): Promise<T> {
+// Обновление access-токена при 401. Обработчик регистрирует auth-стор
+// (через setRefreshHandler), чтобы не было циклического импорта client ↔ store.
+// Возвращает новый access-токен или null, если рефреш невозможен.
+type RefreshFn = () => Promise<string | null>;
+let refreshHandler: RefreshFn | null = null;
+let refreshing: Promise<string | null> | null = null;
+
+export function setRefreshHandler(fn: RefreshFn | null): void {
+  refreshHandler = fn;
+}
+
+// Single-flight: параллельные 401 не запускают несколько рефрешей.
+function runRefresh(): Promise<string | null> {
+  if (!refreshHandler) return Promise.resolve(null);
+  if (!refreshing) {
+    refreshing = refreshHandler().finally(() => {
+      refreshing = null;
+    });
+  }
+  return refreshing;
+}
+
+export async function api<T>(path: string, opts: Options = {}, _retried = false): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     method: opts.method ?? 'GET',
     headers: {
@@ -29,6 +51,12 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
     },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
+
+  // Истёк access-токен — пробуем обновить через refresh и повторить запрос один раз.
+  if (res.status === 401 && opts.token && !_retried && refreshHandler) {
+    const newToken = await runRefresh();
+    if (newToken) return api<T>(path, { ...opts, token: newToken }, true);
+  }
 
   if (!res.ok) {
     const msg = await res.text().catch(() => res.statusText);
