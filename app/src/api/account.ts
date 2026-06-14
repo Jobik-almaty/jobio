@@ -11,10 +11,12 @@ export const changeTier = (token: string, tier: Tier) =>
 export const generateCv = (token: string, standard: 'europass' | 'us' | 'uk', language: 'ru' | 'en') =>
   api<{ cv: string; standard: string; language: string; creditsRemaining: number }>('/cv', { method: 'POST', token, body: { standard, language } });
 
-export type Doc = { id: string; category: string; fileName: string; fileUrl: string; createdAt: string };
+export type Doc = { id: string; category: string; fileName: string; fileUrl: string; mimeType?: string; createdAt: string };
 export const getDocuments = (token: string) => api<{ documents: Doc[] }>('/documents', { token });
-export const addDocument = (token: string, body: { category: string; fileName: string; fileUrl: string }) =>
-  api<{ document: Doc }>('/documents', { method: 'POST', token, body });
+export const addDocument = (
+  token: string,
+  body: { category: string; fileName: string; fileUrl: string; mimeType?: string; sizeBytes?: number },
+) => api<{ document: Doc }>('/documents', { method: 'POST', token, body });
 export const deleteDocument = (token: string, id: string) => api<void>(`/documents/${id}`, { method: 'DELETE', token });
 
 export type Post = { id: string; country: string; city: string | null; title: string; body: string; createdAt: string; user?: { profile?: { firstName?: string | null } | null } };

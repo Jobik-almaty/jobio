@@ -20,6 +20,9 @@ import { subscriptionRoutes } from './routes/subscription.js';
 
 export function buildApp(): FastifyInstance {
   const app = Fastify({
+    // 15 МБ — под загрузку документов как base64 data-URI (паспорт/диплом).
+    // При переходе на S3/R2 тело снова станет лёгким (только ссылка), лимит можно вернуть.
+    bodyLimit: 15 * 1024 * 1024,
     logger: isProd
       ? true
       : { transport: { target: 'pino-pretty', options: { translateTime: 'HH:MM:ss', ignore: 'pid,hostname' } } },
