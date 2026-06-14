@@ -4,7 +4,17 @@ import { create } from 'zustand';
 import * as authApi from '../api/auth';
 import type { AuthUser, Locale } from '../api/auth';
 import { ApiError, setRefreshHandler } from '../api/client';
+import { getOnboarding } from '../api/profile';
 import { clearTokens, getAccessToken, getRefreshToken, saveTokens } from '../lib/storage';
+
+// Статус завершённости онбординга с бэкенда (не валит логин при ошибке).
+async function fetchOnboarded(token: string): Promise<boolean> {
+  try {
+    return (await getOnboarding(token)).onboarding.completed;
+  } catch {
+    return false;
+  }
+}
 
 type Status = 'loading' | 'signedOut' | 'signedIn';
 
@@ -33,7 +43,8 @@ export const useAuth = create<AuthState>((set) => ({
     if (!access) return set({ status: 'signedOut' });
     try {
       const { user } = await authApi.fetchMe(access);
-      set({ status: 'signedIn', user, accessToken: access });
+      const onboarded = await fetchOnboarded(access);
+      set({ status: 'signedIn', user, accessToken: access, onboarded });
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         const refresh = await getRefreshToken();
@@ -42,7 +53,8 @@ export const useAuth = create<AuthState>((set) => ({
             const t = await authApi.refreshTokens(refresh);
             await saveTokens(t.accessToken, t.refreshToken);
             const { user } = await authApi.fetchMe(t.accessToken);
-            return set({ status: 'signedIn', user, accessToken: t.accessToken });
+            const onboarded = await fetchOnboarded(t.accessToken);
+            return set({ status: 'signedIn', user, accessToken: t.accessToken, onboarded });
           } catch {
             /* провал рефреша — выходим */
           }
@@ -62,7 +74,8 @@ export const useAuth = create<AuthState>((set) => ({
   signIn: async (email, password) => {
     const res = await authApi.login(email, password);
     await saveTokens(res.accessToken, res.refreshToken);
-    set({ status: 'signedIn', user: res.user, accessToken: res.accessToken });
+    const onboarded = await fetchOnboarded(res.accessToken);
+    set({ status: 'signedIn', user: res.user, accessToken: res.accessToken, onboarded });
   },
 
   signOut: async () => {

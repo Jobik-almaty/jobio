@@ -20,6 +20,8 @@ export const getProfile = (token: string) => api<{ profile: Profile }>('/profile
 export const updateProfile = (token: string, patch: Partial<Profile>) =>
   api<{ profile: Profile }>('/profile', { method: 'PATCH', token, body: patch });
 
+export const getOnboarding = (token: string) =>
+  api<{ onboarding: { completed: boolean } }>('/onboarding', { token });
 export const completeOnboarding = (token: string) =>
   api<{ onboarding: unknown }>('/onboarding/complete', { method: 'POST', token, body: {} });
 export const patchOnboarding = (token: string, body: { currentStep?: number; answers?: Record<string, unknown> }) =>
