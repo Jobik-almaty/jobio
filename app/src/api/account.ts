@@ -8,8 +8,8 @@ export const getSubscription = (token: string) => api<SubInfo>('/subscription', 
 export const changeTier = (token: string, tier: Tier) =>
   api<{ subscription: { tier: Tier; credits: number } }>('/subscription/change', { method: 'POST', token, body: { tier } });
 
-export const generateCv = (token: string, standard: 'europass' | 'us' | 'uk') =>
-  api<{ cv: string; standard: string; creditsRemaining: number }>('/cv', { method: 'POST', token, body: { standard } });
+export const generateCv = (token: string, standard: 'europass' | 'us' | 'uk', language: 'ru' | 'en') =>
+  api<{ cv: string; standard: string; language: string; creditsRemaining: number }>('/cv', { method: 'POST', token, body: { standard, language } });
 
 export type Doc = { id: string; category: string; fileName: string; fileUrl: string; createdAt: string };
 export const getDocuments = (token: string) => api<{ documents: Doc[] }>('/documents', { token });

@@ -16,9 +16,15 @@ const STANDARDS: { key: 'europass' | 'us' | 'uk'; label: string }[] = [
   { key: 'uk', label: 'British CV' },
 ];
 
+const LANGUAGES: { key: 'ru' | 'en'; label: string }[] = [
+  { key: 'ru', label: 'Русский' },
+  { key: 'en', label: 'English' },
+];
+
 export function CvScreen() {
   const token = useAuth((s) => s.accessToken)!;
   const [standard, setStandard] = useState<'europass' | 'us' | 'uk'>('europass');
+  const [language, setLanguage] = useState<'ru' | 'en'>('ru');
   const [cvHtml, setCvHtml] = useState('');
   const [loading, setLoading] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -27,7 +33,7 @@ export function CvScreen() {
   async function generate() {
     setError(''); setLoading(true); setCvHtml('');
     try {
-      const res = await generateCv(token, standard);
+      const res = await generateCv(token, standard, language);
       setCvHtml(res.cv);
     } catch (e) {
       setError(humanError(e));
@@ -61,6 +67,13 @@ export function CvScreen() {
           {STANDARDS.map((s) => (
             <TouchableOpacity key={s.key} onPress={() => setStandard(s.key)} style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: standard === s.key ? colors.primary : colors.border }}>
               <Text style={{ color: standard === s.key ? colors.primary : colors.textMuted, fontSize: font.small }}>{s.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {LANGUAGES.map((l) => (
+            <TouchableOpacity key={l.key} onPress={() => setLanguage(l.key)} style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: language === l.key ? colors.primary : colors.border }}>
+              <Text style={{ color: language === l.key ? colors.primary : colors.textMuted, fontSize: font.small }}>{l.label}</Text>
             </TouchableOpacity>
           ))}
         </View>
