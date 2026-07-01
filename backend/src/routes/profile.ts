@@ -1,5 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { streamCompletion } from '../lib/ai.js';
+import { chooseModel, creditCost } from '../lib/tiers.js';
+import { debitCredits, getSubscription } from '../lib/credits.js';
 
 const isoDate = z.string().datetime().or(z.string().date()).nullable().optional();
 
@@ -63,5 +66,61 @@ export async function profileRoutes(app: FastifyInstance): Promise<void> {
       update: data,
     });
     return { profile };
+  });
+
+  // ── «Заполнить с Джобиком»: свободный рассказ → поля профиля ──
+  // Клиент пишет о себе своими словами, модель извлекает структурированные
+  // поля (строгий JSON), они проходят тот же profileSchema и сохраняются.
+  const AI_FILL_SYSTEM = `Ты — Джобик, специалист по трудоустройству Jobio. Клиент рассказывает о себе свободным текстом. Извлеки из рассказа данные для анкеты.
+
+Верни СТРОГО один JSON-объект без текста до/после и без markdown. Используй ТОЛЬКО эти ключи (неизвестное — пропусти, не выдумывай):
+firstName, lastName (строки); citizenship (строка, например "Казахстан"); languages (массив строк);
+occupation (строка); experienceYears (целое); skills (массив строк); education (строка);
+passportStatus ("VALID"|"EXPIRED"|"NONE"); relocationBudget, salaryMin, salaryMax (целые); currency (код, например "USD");
+goal ("WORK"|"STUDY"|"BUSINESS"|"PERSONAL"|"FAMILY_REUNION"); targetCountry (строка); desiredVisaType (строка);
+familyStatus ("SINGLE"|"COUPLE"|"FAMILY_WITH_KIDS"); childrenCount (целое); hobbies (массив строк).
+Если из текста нельзя извлечь ни одного поля — верни {}.`;
+
+  app.post('/profile/ai-fill', { preHandler: [app.authenticate] }, async (req, reply) => {
+    const parsed = z.object({ text: z.string().min(10).max(4000) }).safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'ValidationError', message: 'Расскажите о себе хотя бы пару предложений' });
+    }
+    const userId = req.user.sub;
+    const sub = await getSubscription(app.prisma, userId);
+    const cost = creditCost('simple');
+    if (sub.credits < cost) {
+      return reply.code(402).send({ error: 'InsufficientCredits', remaining: sub.credits, required: cost });
+    }
+
+    const result = await streamCompletion({
+      model: chooseModel('simple', sub.tier),
+      system: AI_FILL_SYSTEM,
+      messages: [{ role: 'user', content: parsed.data.text }],
+      onText: () => {},
+    });
+
+    // Достаём JSON-объект из ответа и прогоняем через тот же profileSchema.
+    let fields: Record<string, unknown> = {};
+    try {
+      const raw = result.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '');
+      const start = raw.indexOf('{');
+      const end = raw.lastIndexOf('}');
+      if (start !== -1 && end > start) fields = JSON.parse(raw.slice(start, end + 1)) as Record<string, unknown>;
+    } catch {
+      /* мусор от модели — обработаем ниже */
+    }
+    const validated = profileSchema.safeParse(fields);
+    if (!validated.success || Object.keys(validated.data).length === 0) {
+      return reply.code(422).send({
+        error: 'ExtractionFailed',
+        message: 'Не получилось разобрать рассказ. Попробуйте иначе: кто вы по профессии, сколько лет опыта, куда хотите переехать.',
+      });
+    }
+
+    const data = coerceDates({ ...validated.data });
+    const profile = await app.prisma.profile.upsert({ where: { userId }, create: { userId, ...data }, update: data });
+    const remaining = await debitCredits(app.prisma, userId, cost);
+    return { profile, filledFields: Object.keys(validated.data), creditsRemaining: remaining };
   });
 }

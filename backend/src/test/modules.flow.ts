@@ -55,6 +55,15 @@ check('изменения профиля персистентны', r.json().pro
 r = await patch('/profile', { experienceYears: -5 });
 check('невалидный профиль → 400', r.statusCode === 400);
 
+// ─── ИИ-ЗАПОЛНЕНИЕ ПРОФИЛЯ ────────────────────────────────
+console.log('— Заполнить с Джобиком');
+r = await post('/profile/ai-fill', { text: 'коротко' });
+check('слишком короткий рассказ → 400', r.statusCode === 400);
+// В AI_FAKE модель отдаёт не-JSON заглушку → корректный 422, профиль не тронут.
+r = await post('/profile/ai-fill', { text: 'Я сварщик из Караганды, 12 лет опыта, хочу в Германию с семьёй.' });
+check('нераспознанный ответ модели → 422', r.statusCode === 422);
+check('профиль не изменён при 422', (await get('/profile')).json().profile.occupation === 'Backend Developer');
+
 // ─── ВАКАНСИИ ─────────────────────────────────────────────
 console.log('— Вакансии');
 r = await get('/jobs');

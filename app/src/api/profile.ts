@@ -19,6 +19,8 @@ export type Profile = {
 export const getProfile = (token: string) => api<{ profile: Profile }>('/profile', { token });
 export const updateProfile = (token: string, patch: Partial<Profile>) =>
   api<{ profile: Profile }>('/profile', { method: 'PATCH', token, body: patch });
+export const aiFillProfile = (token: string, text: string) =>
+  api<{ profile: Profile; filledFields: string[]; creditsRemaining: number }>('/profile/ai-fill', { method: 'POST', token, body: { text } });
 
 export const getOnboarding = (token: string) =>
   api<{ onboarding: { completed: boolean } }>('/onboarding', { token });
