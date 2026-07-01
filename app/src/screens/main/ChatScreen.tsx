@@ -80,7 +80,7 @@ export function ChatScreen() {
   return (
     <SafeAreaView style={s.screen} edges={['top']}>
       <View style={s.header}>
-        <Text style={s.title}>Jobio AI</Text>
+        <Text style={s.title}>Джобик</Text>
         {credits !== null && (
           <View style={s.badge}>
             <Text style={s.badgeText}>{tier} · {credits} кр.</Text>
@@ -92,7 +92,7 @@ export function ChatScreen() {
         <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={s.list} keyboardShouldPersistTaps="handled">
           {empty ? (
             <View style={{ gap: spacing.sm }}>
-              <Text style={s.hint}>Я знаю твой профиль и помогу с работой, жильём, визами и переездом. С чего начнём?</Text>
+              <Text style={s.hint}>Привет, я Джобик — твой специалист по трудоустройству и переезду. Я знаю твой профиль и помогу с работой, жильём, визами. С чего начнём?</Text>
               {QUICK.map((q) => (
                 <TouchableOpacity key={q.label} style={s.quick} onPress={() => send(q.label, q.kind)} activeOpacity={0.85}>
                   <Text style={s.quickText}>{q.label}</Text>
@@ -115,7 +115,7 @@ export function ChatScreen() {
         <View style={s.inputBar}>
           <TextInput
             style={s.input}
-            placeholder="Спросите Jobio AI…"
+            placeholder="Спросите Джобика…"
             placeholderTextColor={colors.textMuted}
             value={input}
             onChangeText={setInput}

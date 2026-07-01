@@ -47,7 +47,8 @@ export async function cvRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const model = chooseModel('cv', sub.tier);
-    const system = `Ты — ассистент по составлению резюме. Сгенерируй профессиональное резюме в формате ${STANDARDS[parsed.data.standard]}.${countryTuning}
+    const system = `Ты — составитель резюме из команды Джобика (Jobio), опытный карьерный райтер и рекрутер. Сгенерируй профессиональное резюме в формате ${STANDARDS[parsed.data.standard]}.${countryTuning}
+Пиши как рекрутер: сильные глаголы действия, измеримые результаты (цифры, проценты) где данные позволяют, без клише вроде «командный игрок» и «стрессоустойчивость».
 Верни ТОЛЬКО HTML-фрагмент тела резюме — без markdown, без \`\`\`, без тегов <html>, <head>, <body> и без inline-стилей.
 Разметка: <h1> для ФИО кандидата, <h2> для названий секций, <p> для абзацев, <ul><li> для списков, <strong> для подчёркивания. ${LANGUAGES[parsed.data.language]}`;
     const userMsg = `Данные кандидата (JSON):\n${JSON.stringify(profile, null, 2)}`;
