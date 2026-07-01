@@ -48,8 +48,22 @@ function categoryOf(id?: string): JobCategory {
   return (JOB_CATEGORIES.find((c) => c.id === id)?.id ?? 'it') as JobCategory;
 }
 
+// Кэш результатов на 30 минут: живые источники не дёргаются на каждый запрос,
+// а выдача сама «обновляется» по истечении TTL.
+const CACHE_TTL_MS = 30 * 60 * 1000;
+const cache = new Map<string, { at: number; jobs: JobPosting[] }>();
+
 // Точка входа роутов.
 export async function searchJobs(q: JobQuery): Promise<JobPosting[]> {
+  const key = JSON.stringify([q.query ?? '', q.country ?? '', q.relocation ?? null, q.category ?? '']);
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.jobs;
+  const jobs = await fetchJobs(q);
+  cache.set(key, { at: Date.now(), jobs });
+  return jobs;
+}
+
+async function fetchJobs(q: JobQuery): Promise<JobPosting[]> {
   // 0) Сид-рынки (MV, TR) — у Adzuna их нет, поэтому отдаём курируемые вакансии.
   //    Иначе Adzuna молча подставил бы другую страну (GB) и выдал нерелевантное.
   const seedCountry = resolveSeedCountry(q.country);

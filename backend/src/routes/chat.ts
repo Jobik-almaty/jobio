@@ -4,6 +4,7 @@ import { streamCompletion, type ChatTurn } from '../lib/ai.js';
 import { buildSystemPrompt } from '../lib/prompt.js';
 import { chooseModel, creditCost, type RequestKind } from '../lib/tiers.js';
 import { debitCredits, getSubscription } from '../lib/credits.js';
+import { searchJobs, type JobPosting } from '../lib/jobsProvider.js';
 
 const messageSchema = z.object({
   content: z.string().min(1).max(8000),
@@ -87,7 +88,22 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     const turns: ChatTurn[] = [...history, { role: 'user', content }];
 
     const profile = await app.prisma.profile.findUnique({ where: { userId } });
-    const system = buildSystemPrompt(profile);
+
+    // Живые вакансии под профиль — Джобик советует конкретные, а не абстрактные.
+    // Ошибки источников не валят чат: без вакансий, но с ответом.
+    let jobs: JobPosting[] = [];
+    if (profile?.occupation) {
+      try {
+        const found = await searchJobs({
+          query: [profile.occupation, ...(profile.skills ?? []).slice(0, 2)].filter(Boolean).join(' '),
+          country: profile.targetCountry ?? undefined,
+        });
+        jobs = found.slice(0, 5);
+      } catch {
+        /* вакансии недоступны — отвечаем без них */
+      }
+    }
+    const system = buildSystemPrompt(profile, jobs);
 
     // Сохраняем сообщение пользователя.
     await app.prisma.chatMessage.create({ data: { threadId, role: 'USER', content } });

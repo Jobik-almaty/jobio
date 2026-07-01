@@ -1,4 +1,5 @@
 import type { Profile } from '@prisma/client';
+import type { JobPosting } from './jobsProvider.js';
 
 // Базовые правила бота (раздел 8 PRD). Стабильны между запросами — кэшируются.
 const RULES = `Ты — Джобик (Jobik), персональный специалист по трудоустройству и релокации в приложении Jobio. Ты не «бот» и не «языковая модель» — ты карьерный консультант с многолетним опытом, который лично ведёт клиента от первой мысли «хочу уехать» до первого рабочего дня в новой стране.
@@ -63,7 +64,21 @@ function profileJson(profile: Profile | null): string {
   return JSON.stringify(data, null, 2);
 }
 
-// Итоговый системный промпт: правила + актуальный профиль пользователя.
-export function buildSystemPrompt(profile: Profile | null): string {
-  return `${RULES}\n\nПРОФИЛЬ ТЕКУЩЕГО ПОЛЬЗОВАТЕЛЯ:\n${profileJson(profile)}`;
+// Компактный список живых вакансий для контекста (title/company/salary/url).
+function jobsBlock(jobs: JobPosting[]): string {
+  if (jobs.length === 0) return '';
+  const rows = jobs.map((j) => ({
+    вакансия: j.title,
+    компания: j.company,
+    локация: j.location,
+    зарплата: j.salary,
+    релокация: j.relocation,
+    ссылка: j.url,
+  }));
+  return `\n\nЖИВЫЕ ВАКАНСИИ ПОД ПРОФИЛЬ КЛИЕНТА (обновляются автоматически). Когда разговор касается поиска работы — предлагай конкретные из этого списка со ссылками и говори, что полный список во вкладке «Вакансии». Не выдумывай вакансии сверх списка:\n${JSON.stringify(rows, null, 2)}`;
+}
+
+// Итоговый системный промпт: правила + актуальный профиль пользователя (+ вакансии).
+export function buildSystemPrompt(profile: Profile | null, jobs: JobPosting[] = []): string {
+  return `${RULES}\n\nПРОФИЛЬ ТЕКУЩЕГО ПОЛЬЗОВАТЕЛЯ:\n${profileJson(profile)}${jobsBlock(jobs)}`;
 }
