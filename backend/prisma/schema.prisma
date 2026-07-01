@@ -41,6 +41,7 @@ model User {
   countryPackages CountryPackage[]
   visaLeads       VisaLead[]
   passwordReset   PasswordReset?
+  messageReports  MessageReport[]
 }
 
 // ─────────────────────────────────────────────
@@ -301,9 +302,26 @@ model ChannelMessage {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   body      String
+  imageData String?  // фото как data-URI (как Document); при переходе на S3 — ссылка
+  hidden    Boolean  @default(false) // скрыто модерацией (авто после N жалоб)
   createdAt DateTime @default(now())
 
+  reports MessageReport[]
+
   @@index([channelId])
+}
+
+// Жалоба на сообщение канала (запрещённый контент). Одна на пользователя.
+model MessageReport {
+  id         String         @id @default(cuid())
+  messageId  String
+  message    ChannelMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  reporterId String
+  reporter   User           @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  reason     String?
+  createdAt  DateTime       @default(now())
+
+  @@unique([messageId, reporterId])
 }
 
 // ─────────────────────────────────────────────

@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Text, TextInput, TouchableOpacity, View, StyleSheet } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, KeyboardAvoidingView, Platform, Text, TextInput, TouchableOpacity, View, StyleSheet } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../store/auth';
-import { getChannelMessages, postChannelMessage, joinChannel } from '../../api/account';
+import { getChannelMessages, postChannelMessage, joinChannel, reportMessage, type ChannelMessage } from '../../api/account';
 import type { CommunityStackParamList } from '../../navigation/types';
 import { colors, font, radius, spacing } from '../../theme';
 
@@ -63,6 +64,49 @@ export function ChannelScreen({ route, navigation }: Props) {
     }
   }
 
+  // Фото: выбор из галереи, сжатие и отправка как data-URI.
+  async function sendPhoto() {
+    if (sending) return;
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.4,
+      base64: true,
+    });
+    const asset = res.assets?.[0];
+    if (res.canceled || !asset?.base64) return;
+    setSending(true);
+    try {
+      await postChannelMessage(token, id, input.trim(), `data:${asset.mimeType ?? 'image/jpeg'};base64,${asset.base64}`);
+      setInput('');
+      qc.invalidateQueries({ queryKey: ['channelMessages', id] });
+    } catch {
+      Alert.alert('Не отправилось', 'Фото слишком большое или нет связи. Попробуйте ещё раз.');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  // Долгое нажатие на чужое сообщение — жалоба на запрещённый контент.
+  function onLongPress(m: ChannelMessage) {
+    if (m.mine) return;
+    Alert.alert('Пожаловаться?', `Сообщение от ${m.author} будет отправлено на модерацию.`, [
+      { text: 'Отмена', style: 'cancel' },
+      {
+        text: 'Пожаловаться',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            const r = await reportMessage(token, m.id, 'Запрещённый контент');
+            Alert.alert('Спасибо', r.hidden ? 'Сообщение скрыто.' : 'Жалоба принята. Мы разберёмся.');
+            qc.invalidateQueries({ queryKey: ['channelMessages', id] });
+          } catch {
+            Alert.alert('Не получилось', 'Попробуйте позже.');
+          }
+        },
+      },
+    ]);
+  }
+
   return (
     <View style={s.screen}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -75,16 +119,20 @@ export function ChannelScreen({ route, navigation }: Props) {
             keyExtractor={(m) => m.id}
             contentContainerStyle={{ padding: spacing.md, gap: spacing.sm }}
             renderItem={({ item }) => (
-              <View style={[s.bubble, item.mine ? s.mine : s.theirs]}>
+              <TouchableOpacity activeOpacity={0.85} onLongPress={() => onLongPress(item)} style={[s.bubble, item.mine ? s.mine : s.theirs]}>
                 {!item.mine && <Text style={s.author}>{item.author}</Text>}
-                <Text style={s.body}>{item.body}</Text>
-              </View>
+                {item.imageData ? <Image source={{ uri: item.imageData }} style={s.photo} resizeMode="cover" /> : null}
+                {item.body ? <Text style={s.body}>{item.body}</Text> : null}
+              </TouchableOpacity>
             )}
             ListEmptyComponent={<Text style={s.empty}>Сообщений пока нет. Начни разговор!</Text>}
           />
         )}
         {member ? (
           <View style={s.inputBar}>
+            <TouchableOpacity style={s.photoBtn} onPress={sendPhoto} disabled={sending}>
+              <Text style={{ fontSize: 20 }}>📷</Text>
+            </TouchableOpacity>
             <TextInput
               style={s.input}
               placeholder="Сообщение…"
@@ -119,6 +167,8 @@ const s = StyleSheet.create({
   theirs: { alignSelf: 'flex-start', backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
   author: { color: colors.accent, fontSize: font.small, fontWeight: '600', marginBottom: 2 },
   body: { color: colors.text, fontSize: font.body, lineHeight: 21 },
+  photo: { width: 220, height: 220, borderRadius: radius.md, marginVertical: 4 },
+  photoBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   empty: { color: colors.textMuted, textAlign: 'center', marginTop: 24 },
   inputBar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderTopColor: colors.border, borderTopWidth: 1, backgroundColor: colors.bg },
   input: { flex: 1, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.full, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: colors.text, fontSize: font.body },

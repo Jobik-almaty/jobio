@@ -37,7 +37,7 @@ export const buyPackage = (token: string, country: string, months: number) =>
 
 // ── Каналы сообщества ──────────────────────────────────────
 export type Channel = { id: string; name: string; description: string | null; country: string | null; topic: string | null; members: number; messages: number; joined: boolean };
-export type ChannelMessage = { id: string; body: string; createdAt: string; author: string; mine: boolean };
+export type ChannelMessage = { id: string; body: string; imageData?: string | null; createdAt: string; author: string; mine: boolean };
 export type ChannelCategory = { id: string; label: string };
 
 export const getChannelCategories = () => api<{ categories: ChannelCategory[] }>('/community/channel-categories');
@@ -51,5 +51,7 @@ export const leaveChannel = (token: string, id: string) =>
   api<void>(`/community/channels/${id}/join`, { method: 'DELETE', token });
 export const getChannelMessages = (token: string, id: string) =>
   api<{ messages: ChannelMessage[] }>(`/community/channels/${id}/messages`, { token });
-export const postChannelMessage = (token: string, id: string, body: string) =>
-  api<{ message: unknown }>(`/community/channels/${id}/messages`, { method: 'POST', token, body: { body } });
+export const postChannelMessage = (token: string, id: string, body: string, imageData?: string) =>
+  api<{ message: unknown }>(`/community/channels/${id}/messages`, { method: 'POST', token, body: { body, imageData } });
+export const reportMessage = (token: string, messageId: string, reason?: string) =>
+  api<{ ok: boolean; hidden: boolean }>(`/community/messages/${messageId}/report`, { method: 'POST', token, body: { reason } });

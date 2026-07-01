@@ -120,7 +120,7 @@ export async function communityRoutes(app: FastifyInstance): Promise<void> {
     const channel = await app.prisma.channel.findUnique({ where: { id } });
     if (!channel) return reply.code(404).send({ error: 'NotFound' });
     const messages = await app.prisma.channelMessage.findMany({
-      where: { channelId: id },
+      where: { channelId: id, hidden: false },
       orderBy: { createdAt: 'asc' },
       take: 200,
       include: { user: { select: { profile: { select: { firstName: true } } } } },
@@ -129,6 +129,7 @@ export async function communityRoutes(app: FastifyInstance): Promise<void> {
       messages: messages.map((m) => ({
         id: m.id,
         body: m.body,
+        imageData: m.imageData,
         createdAt: m.createdAt,
         author: m.user.profile?.firstName ?? 'Аноним',
         mine: m.userId === req.user.sub,
@@ -136,18 +137,51 @@ export async function communityRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
-  // Написать в канал (только участник).
+  // Написать в канал (только участник). Текст и/или фото (data-URI ≤ 5 МБ).
+  const messageSchema = z
+    .object({
+      body: z.string().max(2000).default(''),
+      imageData: z
+        .string()
+        .regex(/^data:image\/(jpeg|png|webp|gif);base64,/, 'Ожидается data-URI изображения')
+        .max(5 * 1024 * 1024)
+        .optional(),
+    })
+    .refine((v) => v.body.trim().length > 0 || v.imageData, { message: 'Пустое сообщение' });
+
   app.post('/community/channels/:id/messages', { preHandler: [app.authenticate] }, async (req, reply) => {
     const { id } = req.params as { id: string };
-    const parsed = z.object({ body: z.string().min(1).max(2000) }).safeParse(req.body);
+    const parsed = messageSchema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'ValidationError' });
     const member = await app.prisma.channelMember.findUnique({
       where: { channelId_userId: { channelId: id, userId: req.user.sub } },
     });
     if (!member) return reply.code(403).send({ error: 'NotMember', message: 'Вступите в канал, чтобы писать' });
     const message = await app.prisma.channelMessage.create({
-      data: { channelId: id, userId: req.user.sub, body: parsed.data.body },
+      data: { channelId: id, userId: req.user.sub, body: parsed.data.body.trim(), imageData: parsed.data.imageData },
     });
     return reply.code(201).send({ message });
+  });
+
+  // Пожаловаться на сообщение. После HIDE_AFTER_REPORTS жалоб — автоскрытие.
+  const HIDE_AFTER_REPORTS = 3;
+  app.post('/community/messages/:id/report', { preHandler: [app.authenticate] }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const parsed = z.object({ reason: z.string().max(500).optional() }).safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: 'ValidationError' });
+    const message = await app.prisma.channelMessage.findUnique({ where: { id } });
+    if (!message || message.hidden) return reply.code(404).send({ error: 'NotFound' });
+    if (message.userId === req.user.sub) {
+      return reply.code(400).send({ error: 'OwnMessage', message: 'Нельзя пожаловаться на своё сообщение' });
+    }
+    await app.prisma.messageReport.upsert({
+      where: { messageId_reporterId: { messageId: id, reporterId: req.user.sub } },
+      create: { messageId: id, reporterId: req.user.sub, reason: parsed.data.reason },
+      update: { reason: parsed.data.reason },
+    });
+    const count = await app.prisma.messageReport.count({ where: { messageId: id } });
+    const hidden = count >= HIDE_AFTER_REPORTS;
+    if (hidden) await app.prisma.channelMessage.update({ where: { id }, data: { hidden: true } });
+    return { ok: true, hidden };
   });
 }

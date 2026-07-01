@@ -187,6 +187,35 @@ check('не-участник не может писать → 403', r.statusCode
 r = await post('/community/channels/nonexistent/join', {});
 check('вступление в несуществующий канал → 404', r.statusCode === 404);
 
+// ─── ФОТО В КАНАЛАХ + ЖАЛОБЫ ──────────────────────────────
+console.log('— Фото и жалобы');
+await post(`/community/channels/${channelId}/join`, {}); // возвращаемся в канал
+const PNG_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+r = await post(`/community/channels/${channelId}/messages`, { body: '', imageData: PNG_URI });
+check('фото-сообщение → 201', r.statusCode === 201);
+const photoMsgId = r.json().message.id as string;
+r = await get(`/community/channels/${channelId}/messages`);
+check('фото возвращается в ленте', r.json().messages.some((m: { id: string; imageData?: string }) => m.id === photoMsgId && m.imageData === PNG_URI));
+r = await post(`/community/channels/${channelId}/messages`, { body: '', imageData: 'data:text/html;base64,PGI+' });
+check('не-изображение отклоняется → 400', r.statusCode === 400);
+r = await post(`/community/channels/${channelId}/messages`, { body: '' });
+check('пустое сообщение без фото → 400', r.statusCode === 400);
+
+// Жалобы: на своё нельзя, после 3 чужих — автоскрытие.
+r = await post(`/community/messages/${photoMsgId}/report`, { reason: 'спам' });
+check('жалоба на своё сообщение → 400', r.statusCode === 400);
+const reporters = await Promise.all([1, 2, 3].map((i) => register(`rep${i}_${Date.now()}@jobio.test`)));
+for (const [i, rt] of reporters.entries()) {
+  await post(`/community/channels/${channelId}/join`, {}, rt);
+  r = await post(`/community/messages/${photoMsgId}/report`, { reason: 'запрещённый контент' }, rt);
+  check(`жалоба ${i + 1} принята`, r.statusCode === 200);
+}
+check('после 3 жалоб сообщение скрыто', r.json().hidden === true);
+r = await get(`/community/channels/${channelId}/messages`);
+check('скрытое не отдаётся в ленте', !r.json().messages.some((m: { id: string }) => m.id === photoMsgId));
+r = await post(`/community/messages/${photoMsgId}/report`, {}, reporters[0]);
+check('жалоба на скрытое → 404', r.statusCode === 404);
+
 await app.close();
 console.log(`\n✅ ${passed} проверок пройдено`);
 process.exit(0);
