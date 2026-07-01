@@ -17,6 +17,20 @@ const LANGUAGES: Record<string, string> = {
   en: 'Write the entire CV in English (translate the candidate data as needed).',
 };
 
+// Дизайн-токены резюме: на каждую генерацию — случайное профессиональное
+// сочетание, приложение собирает из него CSS. US-стандарт всегда строгий
+// (ATS-парсеры рекрутёров плохо читают декоративные макеты).
+export type CvDesign = { accent: string; font: 'sans' | 'serif' | 'mixed'; layout: 'classic' | 'band' | 'rule' };
+const ACCENTS = ['#2b5cad', '#7a2337', '#1e5e46', '#37474f', '#0f6e6b', '#5b3a7e', '#8a5a17'];
+const FONTS: CvDesign['font'][] = ['sans', 'serif', 'mixed'];
+const LAYOUTS: CvDesign['layout'][] = ['classic', 'band', 'rule'];
+const pick = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
+
+function pickCvDesign(standard: string): CvDesign {
+  if (standard === 'us') return { accent: '#1a1a1a', font: 'sans', layout: 'classic' };
+  return { accent: pick(ACCENTS), font: pick(FONTS), layout: pick(LAYOUTS) };
+}
+
 // Генерация резюме из профиля под стандарт страны.
 export async function cvRoutes(app: FastifyInstance): Promise<void> {
   app.post('/cv', { preHandler: [app.authenticate] }, async (req, reply) => {
@@ -58,6 +72,6 @@ export async function cvRoutes(app: FastifyInstance): Promise<void> {
     const html = result.text.replace(/^\s*```(?:html)?\s*/i, '').replace(/\s*```\s*$/i, '').trim();
     const remaining = await debitCredits(app.prisma, userId, cost);
 
-    return { cv: html, standard: parsed.data.standard, language: parsed.data.language, model, creditsSpent: cost, creditsRemaining: remaining };
+    return { cv: html, design: pickCvDesign(parsed.data.standard), standard: parsed.data.standard, language: parsed.data.language, model, creditsSpent: cost, creditsRemaining: remaining };
   });
 }

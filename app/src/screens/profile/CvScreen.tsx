@@ -7,7 +7,7 @@ import * as Sharing from 'expo-sharing';
 import { Button, ErrorText, Screen, Subtitle, Title } from '../ui';
 import { useAuth } from '../../store/auth';
 import { generateCv, getPackages } from '../../api/account';
-import { buildCvDocument } from '../../lib/cvHtml';
+import { buildCvDocument, type CvDesign } from '../../lib/cvHtml';
 import { humanError } from '../../lib/errors';
 import { colors, font } from '../../theme';
 
@@ -28,6 +28,7 @@ export function CvScreen() {
   const [language, setLanguage] = useState<'ru' | 'en'>('ru');
   const [country, setCountry] = useState<string | null>(null);
   const [cvHtml, setCvHtml] = useState('');
+  const [design, setDesign] = useState<CvDesign | undefined>(undefined);
   const [loading, setLoading] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [error, setError] = useState('');
@@ -40,6 +41,7 @@ export function CvScreen() {
     try {
       const res = await generateCv(token, standard, language, country ?? undefined);
       setCvHtml(res.cv);
+      setDesign(res.design);
     } catch (e) {
       setError(humanError(e));
     } finally {
@@ -50,7 +52,7 @@ export function CvScreen() {
   async function sharePdf() {
     setError(''); setSharing(true);
     try {
-      const { uri } = await Print.printToFileAsync({ html: buildCvDocument(cvHtml) });
+      const { uri } = await Print.printToFileAsync({ html: buildCvDocument(cvHtml, design) });
       if (!(await Sharing.isAvailableAsync())) {
         setError('Шеринг недоступен на этом устройстве');
         return;
@@ -112,7 +114,7 @@ export function CvScreen() {
         {cvHtml ? (
           <>
             <View style={{ height: 520, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: colors.border, backgroundColor: '#fff' }}>
-              <WebView originWhitelist={['*']} source={{ html: buildCvDocument(cvHtml) }} style={{ backgroundColor: '#fff' }} />
+              <WebView originWhitelist={['*']} source={{ html: buildCvDocument(cvHtml, design) }} style={{ backgroundColor: '#fff' }} />
             </View>
             <Button label={sharing ? 'Готовлю PDF…' : 'Поделиться PDF'} onPress={sharePdf} disabled={sharing} />
           </>

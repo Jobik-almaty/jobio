@@ -115,6 +115,8 @@ r = await post('/cv', { standard: 'europass' });
 check('POST /cv → 200', r.statusCode === 200);
 check('CV-текст получен', typeof r.json().cv === 'string' && r.json().cv.length > 0);
 check('списано до 22 кредитов (30−8)', r.json().creditsRemaining === 22);
+const design = r.json().design as { accent?: string; font?: string; layout?: string } | undefined;
+check('дизайн-токены в ответе', !!design && /^#[0-9a-f]{6}$/i.test(design.accent ?? '') && !!design.font && !!design.layout);
 await app.prisma.subscription.update({ where: { userId: tokenUserId(token) }, data: { credits: 0 } });
 r = await post('/cv', { standard: 'us' });
 check('CV без кредитов → 402', r.statusCode === 402);
