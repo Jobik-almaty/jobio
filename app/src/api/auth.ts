@@ -36,6 +36,14 @@ export function refreshTokens(refreshToken: string) {
   });
 }
 
+export function forgotPassword(email: string) {
+  return api<{ ok: boolean }>('/auth/forgot', { method: 'POST', body: { email } });
+}
+
+export function resetPassword(email: string, code: string, newPassword: string) {
+  return api<AuthResponse>('/auth/reset', { method: 'POST', body: { email, code, newPassword } });
+}
+
 export function logout(refreshToken: string) {
   return api<void>('/auth/logout', { method: 'POST', body: { refreshToken } });
 }

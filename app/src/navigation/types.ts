@@ -2,6 +2,7 @@ export type AuthStackParamList = {
   Welcome: undefined;
   SignIn: undefined;
   SignUp: undefined;
+  ForgotPassword: { email?: string };
 };
 
 export type GuideStackParamList = {

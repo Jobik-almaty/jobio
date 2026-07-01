@@ -1,8 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import type { User } from '@prisma/client';
 import { z } from 'zod';
+import { randomInt } from 'node:crypto';
 import { hashPassword, verifyPassword } from '../lib/password.js';
 import { issueTokens } from '../lib/tokens.js';
+import { sendPasswordResetEmail } from '../lib/mailer.js';
 
 const registerSchema = z.object({
   email: z.string().email(),
@@ -17,13 +19,27 @@ const loginSchema = z.object({
 
 const refreshSchema = z.object({ refreshToken: z.string().min(1) });
 
+const forgotSchema = z.object({ email: z.string().email() });
+
+const resetSchema = z.object({
+  email: z.string().email(),
+  code: z.string().regex(/^\d{6}$/),
+  newPassword: z.string().min(8).max(72),
+});
+
+const RESET_TTL_MS = 15 * 60 * 1000;
+const RESET_MAX_ATTEMPTS = 5;
+
+// Лимиты по IP на чувствительные эндпоинты (защита от перебора)
+const limit = (max: number, timeWindow: string) => ({ config: { rateLimit: { max, timeWindow } } });
+
 function publicUser(u: User) {
   return { id: u.id, email: u.email, phone: u.phone, locale: u.locale, role: u.role };
 }
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
   // ── Регистрация по email + пароль ─────────────────────────
-  app.post('/auth/register', async (req, reply) => {
+  app.post('/auth/register', limit(10, '1 hour'), async (req, reply) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'ValidationError', details: parsed.error.flatten() });
@@ -44,7 +60,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // ── Вход ──────────────────────────────────────────────────
-  app.post('/auth/login', async (req, reply) => {
+  app.post('/auth/login', limit(10, '1 minute'), async (req, reply) => {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'ValidationError', details: parsed.error.flatten() });
@@ -84,6 +100,63 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       await app.prisma.refreshToken.deleteMany({ where: { token: parsed.data.refreshToken } });
     }
     return reply.code(204).send();
+  });
+
+  // ── Восстановление пароля: запрос кода ────────────────────
+  app.post('/auth/forgot', limit(5, '15 minutes'), async (req, reply) => {
+    const parsed = forgotSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'ValidationError' });
+    }
+    // Всегда 200 — не раскрываем, зарегистрирован ли email
+    const user = await app.prisma.user.findUnique({ where: { email: parsed.data.email } });
+    if (user?.email) {
+      const code = String(randomInt(100000, 1000000));
+      const codeHash = await hashPassword(code);
+      await app.prisma.passwordReset.upsert({
+        where: { userId: user.id },
+        create: { userId: user.id, codeHash, expiresAt: new Date(Date.now() + RESET_TTL_MS) },
+        update: { codeHash, attempts: 0, expiresAt: new Date(Date.now() + RESET_TTL_MS) },
+      });
+      try {
+        await sendPasswordResetEmail(user.email, code);
+      } catch (err) {
+        req.log.error({ err }, 'не удалось отправить письмо восстановления');
+      }
+    }
+    return reply.send({ ok: true });
+  });
+
+  // ── Восстановление пароля: сброс по коду ──────────────────
+  app.post('/auth/reset', limit(10, '15 minutes'), async (req, reply) => {
+    const parsed = resetSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'ValidationError', details: parsed.error.flatten() });
+    }
+    const { email, code, newPassword } = parsed.data;
+    const user = await app.prisma.user.findUnique({ where: { email }, include: { passwordReset: true } });
+    const reset = user?.passwordReset;
+    const invalid = () =>
+      reply.code(401).send({ error: 'InvalidResetCode', message: 'Код неверен или устарел' });
+
+    if (!user || !reset || reset.expiresAt < new Date() || reset.attempts >= RESET_MAX_ATTEMPTS) {
+      return invalid();
+    }
+    if (!(await verifyPassword(code, reset.codeHash))) {
+      await app.prisma.passwordReset.update({
+        where: { id: reset.id },
+        data: { attempts: { increment: 1 } },
+      });
+      return invalid();
+    }
+    // Код верен: меняем пароль, код сжигаем, все сессии отзываем
+    await app.prisma.$transaction([
+      app.prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(newPassword) } }),
+      app.prisma.passwordReset.delete({ where: { id: reset.id } }),
+      app.prisma.refreshToken.deleteMany({ where: { userId: user.id } }),
+    ]);
+    const tokens = await issueTokens(app, user.id, user.role);
+    return reply.send({ user: publicUser(user), ...tokens });
   });
 
   // ── Текущий пользователь (защищённый) ─────────────────────

@@ -24,6 +24,9 @@ export const config = {
   // регистрация на https://developer.adzuna.com/ → app_id + app_key.
   adzunaAppId: process.env.ADZUNA_APP_ID ?? '',
   adzunaAppKey: process.env.ADZUNA_APP_KEY ?? '',
+  // Resend — транзакционные письма (восстановление пароля). Бесплатно 3000/мес.
+  resendApiKey: process.env.RESEND_API_KEY ?? '',
+  mailFrom: process.env.MAIL_FROM ?? 'Jobio <onboarding@resend.dev>',
 } as const;
 
 export const isProd = config.env === 'production';

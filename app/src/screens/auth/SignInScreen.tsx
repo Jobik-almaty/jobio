@@ -44,6 +44,7 @@ export function SignInScreen({ navigation }: Props) {
         <Field placeholder="Пароль" secureTextEntry value={password} onChangeText={setPassword} />
         <ErrorText>{error}</ErrorText>
         <Button label={loading ? 'Вхожу…' : 'Войти'} onPress={submit} disabled={!canSubmit} />
+        <Button label="Забыли пароль?" variant="ghost" onPress={() => navigation.navigate('ForgotPassword', { email: email.trim() })} />
         <Button label="Нет аккаунта? Создать" variant="ghost" onPress={() => navigation.replace('SignUp')} />
       </View>
     </Screen>

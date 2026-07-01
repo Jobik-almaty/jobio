@@ -71,6 +71,48 @@ check('refresh после logout → 401', r.statusCode === 401);
 r = await app.inject({ method: 'POST', url: '/auth/google', payload: {} });
 check('google заглушка → 501', r.statusCode === 501);
 
+// ── Восстановление пароля ───────────────────────────────────
+const { devOutbox } = await import('../lib/mailer.js');
+
+// — Запрос кода: несуществующий email не палится
+r = await app.inject({ method: 'POST', url: '/auth/forgot', payload: { email: 'nobody@jobio.test' } });
+check('forgot для чужого email → 200 (не палим базу)', r.statusCode === 200);
+check('письмо чужому не отправлено', !devOutbox.has('nobody@jobio.test'));
+
+// — Запрос кода для своего email
+r = await app.inject({ method: 'POST', url: '/auth/forgot', payload: { email } });
+check('forgot → 200', r.statusCode === 200);
+const code = devOutbox.get(email) ?? '';
+check('код из 6 цифр доставлен', /^\d{6}$/.test(code));
+
+// — Неверный код
+r = await app.inject({ method: 'POST', url: '/auth/reset', payload: { email, code: '000000', newPassword: 'brandnewpass1' } });
+check('reset с неверным кодом → 401', r.statusCode === 401);
+
+// — Сброс с верным кодом
+r = await app.inject({ method: 'POST', url: '/auth/reset', payload: { email, code, newPassword: 'brandnewpass1' } });
+check('reset → 200', r.statusCode === 200);
+const resetBody = r.json();
+check('reset выдаёт токены (автологин)', typeof resetBody.accessToken === 'string');
+
+// — Код одноразовый
+r = await app.inject({ method: 'POST', url: '/auth/reset', payload: { email, code, newPassword: 'anotherpass99' } });
+check('повторный reset тем же кодом → 401', r.statusCode === 401);
+
+// — Старый пароль больше не работает, новый — работает
+r = await app.inject({ method: 'POST', url: '/auth/login', payload: { email, password } });
+check('login со старым паролем → 401', r.statusCode === 401);
+r = await app.inject({ method: 'POST', url: '/auth/login', payload: { email, password: 'brandnewpass1' } });
+check('login с новым паролем → 200', r.statusCode === 200);
+
+// ── Rate-limit: перебор паролей упирается в 429 ─────────────
+let limited = false;
+for (let i = 0; i < 15 && !limited; i++) {
+  r = await app.inject({ method: 'POST', url: '/auth/login', payload: { email, password: 'bruteforce' } });
+  limited = r.statusCode === 429;
+}
+check('перебор паролей → 429 (rate-limit)', limited);
+
 await app.close();
 console.log(`\n✅ ${passed} проверок пройдено`);
 process.exit(0);

@@ -40,6 +40,7 @@ model User {
   channelMessages ChannelMessage[]
   countryPackages CountryPackage[]
   visaLeads       VisaLead[]
+  passwordReset   PasswordReset?
 }
 
 // ─────────────────────────────────────────────
@@ -67,6 +68,17 @@ model RefreshToken {
   createdAt DateTime @default(now())
 
   @@index([userId])
+}
+
+// Код восстановления пароля (6 цифр, хэш bcrypt, TTL 15 мин)
+model PasswordReset {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
 }
 
 // ─────────────────────────────────────────────

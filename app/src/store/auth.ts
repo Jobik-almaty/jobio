@@ -26,6 +26,7 @@ type AuthState = {
   bootstrap: () => Promise<void>;
   signUp: (email: string, password: string, locale?: Locale) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
+  resetPassword: (email: string, code: string, newPassword: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshSession: () => Promise<string | null>;
   completeOnboarding: () => void;
@@ -80,6 +81,14 @@ export const useAuth = create<AuthState>((set) => ({
 
   signIn: async (email, password) => {
     const res = await authApi.login(email, password);
+    await saveTokens(res.accessToken, res.refreshToken);
+    const onboarded = await fetchOnboarded(res.accessToken);
+    set({ status: 'signedIn', user: res.user, accessToken: res.accessToken, onboarded });
+  },
+
+  // Сброс пароля по коду из письма: backend возвращает токены — входим сразу.
+  resetPassword: async (email, code, newPassword) => {
+    const res = await authApi.resetPassword(email, code, newPassword);
     await saveTokens(res.accessToken, res.refreshToken);
     const onboarded = await fetchOnboarded(res.accessToken);
     set({ status: 'signedIn', user: res.user, accessToken: res.accessToken, onboarded });

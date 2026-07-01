@@ -14,6 +14,7 @@ import type { AuthStackParamList, GuideStackParamList, ProfileStackParamList, Co
 import { WelcomeScreen } from '../screens/auth/WelcomeScreen';
 import { SignInScreen } from '../screens/auth/SignInScreen';
 import { SignUpScreen } from '../screens/auth/SignUpScreen';
+import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen';
 import { OnboardingScreen } from '../screens/onboarding/OnboardingScreen';
 import { ChatScreen } from '../screens/main/ChatScreen';
 import { JobsScreen } from '../screens/main/JobsScreen';
@@ -60,6 +61,7 @@ function AuthFlow() {
       <AuthStack.Screen name="Welcome" component={WelcomeScreen} />
       <AuthStack.Screen name="SignIn" component={SignInScreen} />
       <AuthStack.Screen name="SignUp" component={SignUpScreen} />
+      <AuthStack.Screen name="ForgotPassword" component={ForgotPasswordScreen} options={innerHeader} />
     </AuthStack.Navigator>
   );
 }

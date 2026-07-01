@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import sensible from '@fastify/sensible';
+import rateLimit from '@fastify/rate-limit';
 import jwt from '@fastify/jwt';
 import { config, isProd } from './config.js';
 import { prismaPlugin } from './plugins/prisma.js';
@@ -45,6 +46,9 @@ export function buildApp(): FastifyInstance {
 
   // Инфраструктурные плагины
   app.register(cors, { origin: true });
+  // Глобально выключен; включается точечно на чувствительных роутах
+  // (auth) через config.rateLimit в опциях роута. Ключ — IP клиента.
+  app.register(rateLimit, { global: false });
   app.register(sensible);
   app.register(jwt, { secret: config.jwtSecret });
   app.register(prismaPlugin);
