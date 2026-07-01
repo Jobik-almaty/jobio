@@ -8,11 +8,12 @@ export const MODEL = {
 } as const;
 
 // Тип запроса определяет тяжесть (в кредитах) и базовую модель.
-export type RequestKind = 'simple' | 'plan' | 'resume' | 'cv' | 'compare';
+export type RequestKind = 'simple' | 'plan' | 'resume' | 'cv' | 'compare' | 'match';
 
 export const KIND_CREDITS: Record<RequestKind, number> = {
   simple: 1, // обычный вопрос
   plan: 3, // план переезда
+  match: 4, // ИИ-подбор вакансий под профиль
   resume: 5, // разбор резюме
   cv: 8, // генерация CV
   compare: 10, // сравнение стран

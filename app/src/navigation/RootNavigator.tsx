@@ -10,7 +10,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useAuth } from '../store/auth';
 import { colors } from '../theme';
-import type { AuthStackParamList, GuideStackParamList, ProfileStackParamList } from './types';
+import type { AuthStackParamList, GuideStackParamList, ProfileStackParamList, CommunityStackParamList } from './types';
 import { WelcomeScreen } from '../screens/auth/WelcomeScreen';
 import { SignInScreen } from '../screens/auth/SignInScreen';
 import { SignUpScreen } from '../screens/auth/SignUpScreen';
@@ -18,6 +18,7 @@ import { OnboardingScreen } from '../screens/onboarding/OnboardingScreen';
 import { ChatScreen } from '../screens/main/ChatScreen';
 import { JobsScreen } from '../screens/main/JobsScreen';
 import { CommunityScreen } from '../screens/main/CommunityScreen';
+import { ChannelScreen } from '../screens/main/ChannelScreen';
 import { GuideHomeScreen } from '../screens/guide/GuideHomeScreen';
 import { CountriesScreen } from '../screens/guide/CountriesScreen';
 import { CountryDetailScreen } from '../screens/guide/CountryDetailScreen';
@@ -32,6 +33,7 @@ const RootStack = createNativeStackNavigator();
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const GuideStack = createNativeStackNavigator<GuideStackParamList>();
 const ProfileStack = createNativeStackNavigator<ProfileStackParamList>();
+const CommunityStack = createNativeStackNavigator<CommunityStackParamList>();
 const Tab = createBottomTabNavigator();
 
 const navTheme = {
@@ -73,6 +75,15 @@ function GuideFlow() {
   );
 }
 
+function CommunityFlow() {
+  return (
+    <CommunityStack.Navigator>
+      <CommunityStack.Screen name="CommunityHome" component={CommunityScreen} options={{ headerShown: false }} />
+      <CommunityStack.Screen name="Channel" component={ChannelScreen} options={innerHeader} />
+    </CommunityStack.Navigator>
+  );
+}
+
 function ProfileFlow() {
   return (
     <ProfileStack.Navigator>
@@ -99,7 +110,7 @@ function MainTabs() {
       <Tab.Screen name="Чат" component={ChatScreen} />
       <Tab.Screen name="Вакансии" component={JobsScreen} />
       <Tab.Screen name="Гид" component={GuideFlow} />
-      <Tab.Screen name="Сообщество" component={CommunityScreen} />
+      <Tab.Screen name="Сообщество" component={CommunityFlow} />
       <Tab.Screen name="Профиль" component={ProfileFlow} />
     </Tab.Navigator>
   );

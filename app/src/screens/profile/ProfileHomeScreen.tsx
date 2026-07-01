@@ -2,6 +2,7 @@ import { ScrollView, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Card, Row, Screen, Title } from '../ui';
+import { ProfileSetup } from './ProfileSetup';
 import { useAuth } from '../../store/auth';
 import { getProfile } from '../../api/profile';
 import { getSubscription } from '../../api/account';
@@ -43,8 +44,9 @@ export function ProfileHomeScreen({ navigation }: Props) {
           </Text>
         </Card>
 
+        <ProfileSetup profile={p} token={token} />
+
         <View style={{ gap: spacing.sm }}>
-          <Row label="Редактировать профиль" onPress={() => navigation.navigate('EditProfile')} />
           <Row label="Мои документы" onPress={() => navigation.navigate('Documents')} />
           <Row label="CV-генератор" onPress={() => navigation.navigate('Cv')} />
           <Row label="Тарифы и подписка" onPress={() => navigation.navigate('Paywall')} />

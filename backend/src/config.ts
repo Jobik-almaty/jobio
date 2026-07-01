@@ -20,6 +20,10 @@ export const config = {
   jwtRefreshTtl: process.env.JWT_REFRESH_TTL ?? '30d',
   anthropicApiKey: process.env.ANTHROPIC_API_KEY ?? '',
   redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
+  // Adzuna — агрегатор вакансий по всем секторам (~20 стран). Бесплатная
+  // регистрация на https://developer.adzuna.com/ → app_id + app_key.
+  adzunaAppId: process.env.ADZUNA_APP_ID ?? '',
+  adzunaAppKey: process.env.ADZUNA_APP_KEY ?? '',
 } as const;
 
 export const isProd = config.env === 'production';

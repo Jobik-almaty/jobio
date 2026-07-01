@@ -11,15 +11,21 @@ export type Job = {
   relocation: boolean;
   language: string;
   url: string;
+  category?: string;
 };
+
+export type JobCategory = { id: string; label: string; query: string };
 
 export type SavedJob = Job & { id: string };
 
-export const searchJobs = (token: string, q: { query?: string; country?: string; relocation?: boolean }) => {
+export const getJobCategories = () => api<{ categories: JobCategory[] }>('/jobs/categories');
+
+export const searchJobs = (token: string, q: { query?: string; country?: string; relocation?: boolean; category?: string }) => {
   const params = new URLSearchParams();
   if (q.query) params.set('query', q.query);
   if (q.country) params.set('country', q.country);
   if (q.relocation) params.set('relocation', 'true');
+  if (q.category) params.set('category', q.category);
   return api<{ jobs: Job[] }>(`/jobs?${params.toString()}`, { token });
 };
 

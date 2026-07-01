@@ -44,7 +44,7 @@ export function Field(props: TextInputProps) {
       placeholderTextColor={colors.textMuted}
       autoCapitalize="none"
       {...props}
-      style={s.field}
+      style={[s.field, props.style]}
     />
   );
 }

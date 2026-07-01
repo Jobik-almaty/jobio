@@ -5,8 +5,30 @@ import { recommendVisa } from '../lib/visa.js';
 export async function visaRoutes(app: FastifyInstance): Promise<void> {
   // Рекомендации по визе на основе профиля.
   app.get('/visa', { preHandler: [app.authenticate] }, async (req) => {
+    const { country } = req.query as { country?: string };
     const profile = await app.prisma.profile.findUnique({ where: { userId: req.user.sub } });
-    return recommendVisa(profile);
+    return recommendVisa(profile, country);
+  });
+
+  // Заявка на полное визовое сопровождение — специалист свяжется с пользователем.
+  app.post('/visa/lead', { preHandler: [app.authenticate] }, async (req, reply) => {
+    const parsed = z
+      .object({
+        contact: z.string().trim().min(3).max(200),
+        country: z.string().trim().max(60).optional(),
+        note: z.string().trim().max(1000).optional(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'ValidationError' });
+    const lead = await app.prisma.visaLead.create({
+      data: {
+        userId: req.user.sub,
+        contact: parsed.data.contact,
+        country: parsed.data.country,
+        note: parsed.data.note,
+      },
+    });
+    return reply.code(201).send({ ok: true, leadId: lead.id });
   });
 
   // Трекер документов.

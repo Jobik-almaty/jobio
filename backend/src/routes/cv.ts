@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { streamCompletion } from '../lib/ai.js';
 import { chooseModel, creditCost } from '../lib/tiers.js';
 import { debitCredits, getSubscription } from '../lib/credits.js';
+import { findCountry } from '../lib/countries.js';
+import { hasActivePackage } from '../lib/packages.js';
 
 const STANDARDS: Record<string, string> = {
   europass: 'Europass (стандарт ЕС)',
@@ -22,6 +24,7 @@ export async function cvRoutes(app: FastifyInstance): Promise<void> {
       .object({
         standard: z.enum(['europass', 'us', 'uk']).default('europass'),
         language: z.enum(['ru', 'en']).default('ru'),
+        country: z.string().optional(), // адаптация под страну купленного пакета
       })
       .safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: 'ValidationError' });
@@ -36,8 +39,15 @@ export async function cvRoutes(app: FastifyInstance): Promise<void> {
     const profile = await app.prisma.profile.findUnique({ where: { userId } });
     if (!profile) return reply.code(400).send({ error: 'NoProfile', message: 'Заполните профиль перед генерацией CV' });
 
+    // Если выбрана страна и по ней куплен пакет — затачиваем резюме под её рынок.
+    let countryTuning = '';
+    const card = parsed.data.country ? findCountry(parsed.data.country) : undefined;
+    if (card && (await hasActivePackage(app.prisma, userId, card.code))) {
+      countryTuning = ` Адаптируй резюме под рынок труда страны «${card.name}»: учитывай местные ожидания к структуре и формулировкам, требования к языку (${card.language}).`;
+    }
+
     const model = chooseModel('cv', sub.tier);
-    const system = `Ты — ассистент по составлению резюме. Сгенерируй профессиональное резюме в формате ${STANDARDS[parsed.data.standard]}.
+    const system = `Ты — ассистент по составлению резюме. Сгенерируй профессиональное резюме в формате ${STANDARDS[parsed.data.standard]}.${countryTuning}
 Верни ТОЛЬКО HTML-фрагмент тела резюме — без markdown, без \`\`\`, без тегов <html>, <head>, <body> и без inline-стилей.
 Разметка: <h1> для ФИО кандидата, <h2> для названий секций, <p> для абзацев, <ul><li> для списков, <strong> для подчёркивания. ${LANGUAGES[parsed.data.language]}`;
     const userMsg = `Данные кандидата (JSON):\n${JSON.stringify(profile, null, 2)}`;

@@ -1,6 +1,18 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
+// Градации (категории) каналов — общий каталог для фильтра и создания.
+export const CHANNEL_CATEGORIES = [
+  { id: 'travel', label: 'Курорты и путешествия' },
+  { id: 'work', label: 'Работа' },
+  { id: 'docs', label: 'Документы и визы' },
+  { id: 'housing', label: 'Жильё' },
+  { id: 'life', label: 'Жизнь и адаптация' },
+  { id: 'dating', label: 'Знакомства' },
+  { id: 'general', label: 'Общее' },
+] as const;
+const CATEGORY_IDS = CHANNEL_CATEGORIES.map((c) => c.id) as [string, ...string[]];
+
 // Лента экспатов — истории переезда (Фаза 1).
 const postSchema = z.object({
   country: z.string().min(1).max(80),
@@ -32,5 +44,110 @@ export async function communityRoutes(app: FastifyInstance): Promise<void> {
     const { id } = req.params as { id: string };
     await app.prisma.communityPost.deleteMany({ where: { id, userId: req.user.sub } });
     return reply.code(204).send();
+  });
+
+  // ── Каналы (как в Telegram, лёгкая версия) ──────────────────
+  const channelSchema = z.object({
+    name: z.string().min(2).max(80),
+    description: z.string().max(300).optional(),
+    country: z.string().max(80).optional(),
+    topic: z.enum(CATEGORY_IDS).optional(), // категория канала
+  });
+
+  // Каталог категорий каналов для фильтра/создания.
+  app.get('/community/channel-categories', async () => ({ categories: CHANNEL_CATEGORIES }));
+
+  // Список каналов + флаг участия + счётчики. Фильтр по категории (?topic=).
+  app.get('/community/channels', { preHandler: [app.authenticate] }, async (req) => {
+    const { topic } = req.query as { topic?: string };
+    const channels = await app.prisma.channel.findMany({
+      where: topic ? { topic } : {},
+      orderBy: { createdAt: 'desc' },
+      include: {
+        _count: { select: { members: true, messages: true } },
+        members: { where: { userId: req.user.sub }, select: { id: true } },
+      },
+    });
+    return {
+      channels: channels.map((c) => ({
+        id: c.id,
+        name: c.name,
+        description: c.description,
+        country: c.country,
+        topic: c.topic,
+        members: c._count.members,
+        messages: c._count.messages,
+        joined: c.members.length > 0,
+      })),
+    };
+  });
+
+  // Создать канал (автор сразу становится участником).
+  app.post('/community/channels', { preHandler: [app.authenticate] }, async (req, reply) => {
+    const parsed = channelSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'ValidationError' });
+    const channel = await app.prisma.channel.create({
+      data: {
+        ...parsed.data,
+        ownerId: req.user.sub,
+        members: { create: { userId: req.user.sub } },
+      },
+    });
+    return reply.code(201).send({ channel });
+  });
+
+  app.post('/community/channels/:id/join', { preHandler: [app.authenticate] }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const channel = await app.prisma.channel.findUnique({ where: { id } });
+    if (!channel) return reply.code(404).send({ error: 'NotFound' });
+    await app.prisma.channelMember.upsert({
+      where: { channelId_userId: { channelId: id, userId: req.user.sub } },
+      create: { channelId: id, userId: req.user.sub },
+      update: {},
+    });
+    return { ok: true };
+  });
+
+  app.delete('/community/channels/:id/join', { preHandler: [app.authenticate] }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    await app.prisma.channelMember.deleteMany({ where: { channelId: id, userId: req.user.sub } });
+    return reply.code(204).send();
+  });
+
+  // Сообщения канала.
+  app.get('/community/channels/:id/messages', { preHandler: [app.authenticate] }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const channel = await app.prisma.channel.findUnique({ where: { id } });
+    if (!channel) return reply.code(404).send({ error: 'NotFound' });
+    const messages = await app.prisma.channelMessage.findMany({
+      where: { channelId: id },
+      orderBy: { createdAt: 'asc' },
+      take: 200,
+      include: { user: { select: { profile: { select: { firstName: true } } } } },
+    });
+    return {
+      messages: messages.map((m) => ({
+        id: m.id,
+        body: m.body,
+        createdAt: m.createdAt,
+        author: m.user.profile?.firstName ?? 'Аноним',
+        mine: m.userId === req.user.sub,
+      })),
+    };
+  });
+
+  // Написать в канал (только участник).
+  app.post('/community/channels/:id/messages', { preHandler: [app.authenticate] }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const parsed = z.object({ body: z.string().min(1).max(2000) }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'ValidationError' });
+    const member = await app.prisma.channelMember.findUnique({
+      where: { channelId_userId: { channelId: id, userId: req.user.sub } },
+    });
+    if (!member) return reply.code(403).send({ error: 'NotMember', message: 'Вступите в канал, чтобы писать' });
+    const message = await app.prisma.channelMessage.create({
+      data: { channelId: id, userId: req.user.sub, body: parsed.data.body },
+    });
+    return reply.code(201).send({ message });
   });
 }

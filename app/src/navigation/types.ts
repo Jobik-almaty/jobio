@@ -18,3 +18,8 @@ export type ProfileStackParamList = {
   Cv: undefined;
   Paywall: undefined;
 };
+
+export type CommunityStackParamList = {
+  CommunityHome: undefined;
+  Channel: { id: string; name: string; joined?: boolean };
+};

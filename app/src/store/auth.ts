@@ -38,29 +38,36 @@ export const useAuth = create<AuthState>((set) => ({
   onboarded: false,
 
   // Восстановление сессии при запуске: проверяем access, при истечении — рефрешим.
+  // Любая ошибка обязана привести к терминальному статусу (signedOut), иначе
+  // экран навсегда залипнет на тёмном сплэше (status='loading').
   bootstrap: async () => {
-    const access = await getAccessToken();
-    if (!access) return set({ status: 'signedOut' });
     try {
-      const { user } = await authApi.fetchMe(access);
-      const onboarded = await fetchOnboarded(access);
-      set({ status: 'signedIn', user, accessToken: access, onboarded });
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 401) {
-        const refresh = await getRefreshToken();
-        if (refresh) {
-          try {
-            const t = await authApi.refreshTokens(refresh);
-            await saveTokens(t.accessToken, t.refreshToken);
-            const { user } = await authApi.fetchMe(t.accessToken);
-            const onboarded = await fetchOnboarded(t.accessToken);
-            return set({ status: 'signedIn', user, accessToken: t.accessToken, onboarded });
-          } catch {
-            /* провал рефреша — выходим */
+      const access = await getAccessToken();
+      if (!access) return set({ status: 'signedOut' });
+      try {
+        const { user } = await authApi.fetchMe(access);
+        const onboarded = await fetchOnboarded(access);
+        set({ status: 'signedIn', user, accessToken: access, onboarded });
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) {
+          const refresh = await getRefreshToken();
+          if (refresh) {
+            try {
+              const t = await authApi.refreshTokens(refresh);
+              await saveTokens(t.accessToken, t.refreshToken);
+              const { user } = await authApi.fetchMe(t.accessToken);
+              const onboarded = await fetchOnboarded(t.accessToken);
+              return set({ status: 'signedIn', user, accessToken: t.accessToken, onboarded });
+            } catch {
+              /* провал рефреша — выходим */
+            }
           }
         }
+        await clearTokens().catch(() => {});
+        set({ status: 'signedOut', user: null, accessToken: null });
       }
-      await clearTokens();
+    } catch {
+      // Сбой чтения хранилища/сети и т.п. — не зависаем на загрузке.
       set({ status: 'signedOut', user: null, accessToken: null });
     }
   },

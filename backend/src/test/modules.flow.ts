@@ -76,7 +76,11 @@ check('избранное пусто', (await get('/jobs/saved')).json().saved.l
 // ─── СТРАНЫ ───────────────────────────────────────────────
 console.log('— Страны');
 r = await get('/countries');
-check('GET /countries → 10 стран', r.json().countries.length === 10);
+check('GET /countries → список стран (20+)', r.json().countries.length >= 20);
+check('страны отсортированы по популярности', (() => {
+  const cs = r.json().countries as { popularity: number }[];
+  return cs.every((c, i) => i === 0 || cs[i - 1].popularity >= c.popularity);
+})());
 r = await get('/countries/DE');
 check('GET /countries/DE → Германия', r.json().country.name === 'Германия');
 r = await get('/countries/XX');
@@ -98,6 +102,12 @@ r = await patch('/visa/tasks/nonexistent', { status: 'DONE' });
 check('несуществующая задача → 404', r.statusCode === 404);
 r = await del(`/visa/tasks/${tasks[0].id}`);
 check('удаление задачи → 204', r.statusCode === 204);
+
+// Заявка на полное визовое сопровождение
+r = await post('/visa/lead', { contact: 'me@example.com', country: 'Германия', note: 'Нужна помощь с Blue Card' });
+check('заявка на сопровождение → 201', r.statusCode === 201 && r.json().ok === true);
+r = await post('/visa/lead', { contact: '' });
+check('заявка без контакта → 400', r.statusCode === 400);
 
 // ─── CV-ГЕНЕРАТОР (списание кредитов) ─────────────────────
 console.log('— CV-генератор');
@@ -144,6 +154,38 @@ check('начислены кредиты PRO (1000)', r.json().subscription.cred
 check('/credits отражает PRO', (await get('/credits')).json().tier === 'PRO');
 r = await post('/subscription/change', { tier: 'BAD' });
 check('невалидный тариф → 400', r.statusCode === 400);
+
+// ─── ПАКЕТЫ ПО СТРАНАМ ────────────────────────────────────
+console.log('— Пакеты по странам');
+r = await get('/packages');
+check('GET /packages → 3 тарифа-срока', r.json().plans.length === 3);
+check('пакеты: список стран не пуст', r.json().countries.length >= 20);
+r = await post('/packages/buy', { country: 'DE', months: 3 });
+check('покупка пакета DE на 3 мес → 201', r.statusCode === 201);
+check('покупка вернула пакет на нужную страну', r.json().package.country === 'DE');
+check('покупка пополнила кредиты', r.json().creditsAdded > 0);
+check('активный пакет виден', (await get('/packages/active')).json().active.some((p: { country: string }) => p.country === 'DE'));
+r = await post('/packages/buy', { country: 'XX', months: 3 });
+check('покупка неизвестной страны → 404', r.statusCode === 404);
+r = await post('/packages/buy', { country: 'DE', months: 99 });
+check('неизвестный срок → 400', r.statusCode === 400);
+
+// ─── КАНАЛЫ СООБЩЕСТВА ────────────────────────────────────
+console.log('— Каналы');
+r = await post('/community/channels', { name: 'Берлин IT', description: 'Чат айтишников', country: 'Германия' });
+check('создание канала → 201', r.statusCode === 201);
+const channelId = r.json().channel.id;
+r = await get('/community/channels');
+check('канал в списке + автор участник', r.json().channels.some((c: { id: string; joined: boolean }) => c.id === channelId && c.joined));
+r = await post(`/community/channels/${channelId}/messages`, { body: 'Всем привет!' });
+check('сообщение в канал → 201', r.statusCode === 201);
+check('сообщение видно в канале', (await get(`/community/channels/${channelId}/messages`)).json().messages.length === 1);
+r = await del(`/community/channels/${channelId}/join`);
+check('выход из канала → 204', r.statusCode === 204);
+r = await post(`/community/channels/${channelId}/messages`, { body: 'Я вышел' });
+check('не-участник не может писать → 403', r.statusCode === 403);
+r = await post('/community/channels/nonexistent/join', {});
+check('вступление в несуществующий канал → 404', r.statusCode === 404);
 
 await app.close();
 console.log(`\n✅ ${passed} проверок пройдено`);

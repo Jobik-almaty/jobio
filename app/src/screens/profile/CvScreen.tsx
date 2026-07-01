@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { WebView } from 'react-native-webview';
+import { useQuery } from '@tanstack/react-query';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { Button, ErrorText, Screen, Subtitle, Title } from '../ui';
 import { useAuth } from '../../store/auth';
-import { generateCv } from '../../api/account';
+import { generateCv, getPackages } from '../../api/account';
 import { buildCvDocument } from '../../lib/cvHtml';
 import { humanError } from '../../lib/errors';
 import { colors, font } from '../../theme';
@@ -25,15 +26,19 @@ export function CvScreen() {
   const token = useAuth((s) => s.accessToken)!;
   const [standard, setStandard] = useState<'europass' | 'us' | 'uk'>('europass');
   const [language, setLanguage] = useState<'ru' | 'en'>('ru');
+  const [country, setCountry] = useState<string | null>(null);
   const [cvHtml, setCvHtml] = useState('');
   const [loading, setLoading] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [error, setError] = useState('');
 
+  const pkgs = useQuery({ queryKey: ['packages'], queryFn: () => getPackages(token) });
+  const active = pkgs.data?.active ?? [];
+
   async function generate() {
     setError(''); setLoading(true); setCvHtml('');
     try {
-      const res = await generateCv(token, standard, language);
+      const res = await generateCv(token, standard, language, country ?? undefined);
       setCvHtml(res.cv);
     } catch (e) {
       setError(humanError(e));
@@ -77,6 +82,31 @@ export function CvScreen() {
             </TouchableOpacity>
           ))}
         </View>
+
+        {/* Адаптация под страну купленного пакета */}
+        {active.length > 0 ? (
+          <View style={{ gap: 6 }}>
+            <Text style={{ color: colors.textMuted, fontSize: font.small }}>Заточить под страну (по твоему пакету):</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <TouchableOpacity onPress={() => setCountry(null)} style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: country === null ? colors.primary : colors.border }}>
+                <Text style={{ color: country === null ? colors.primary : colors.textMuted, fontSize: font.small }}>Универсальное</Text>
+              </TouchableOpacity>
+              {active.map((a) => {
+                const c = pkgs.data?.countries.find((x) => x.code === a.country);
+                return (
+                  <TouchableOpacity key={a.id} onPress={() => setCountry(a.country)} style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: country === a.country ? colors.primary : colors.border }}>
+                    <Text style={{ color: country === a.country ? colors.primary : colors.textMuted, fontSize: font.small }}>{c?.flag} {c?.name ?? a.country}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        ) : (
+          <Text style={{ color: colors.textMuted, fontSize: font.small }}>
+            Купи пакет по стране — и CV будет заточено под её рынок труда.
+          </Text>
+        )}
+
         <ErrorText>{error}</ErrorText>
         <Button label={loading ? 'Генерирую…' : cvHtml ? 'Сгенерировать заново' : 'Сгенерировать CV'} onPress={generate} disabled={loading} />
         {cvHtml ? (

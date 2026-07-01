@@ -17,6 +17,7 @@ import { cvRoutes } from './routes/cv.js';
 import { documentsRoutes } from './routes/documents.js';
 import { communityRoutes } from './routes/community.js';
 import { subscriptionRoutes } from './routes/subscription.js';
+import { packagesRoutes } from './routes/packages.js';
 
 export function buildApp(): FastifyInstance {
   const app = Fastify({
@@ -26,6 +27,20 @@ export function buildApp(): FastifyInstance {
     logger: isProd
       ? true
       : { transport: { target: 'pino-pretty', options: { translateTime: 'HH:MM:ss', ignore: 'pid,hostname' } } },
+  });
+
+  // Пустое тело при Content-Type: application/json трактуем как {} — иначе
+  // bodyless-POST (например, вступление в канал) падал бы с 400 на парсинге.
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+    const raw = (body as string)?.trim();
+    if (!raw) return done(null, {});
+    try {
+      done(null, JSON.parse(raw));
+    } catch {
+      const err = new Error('Invalid JSON') as Error & { statusCode?: number };
+      err.statusCode = 400;
+      done(err, undefined);
+    }
   });
 
   // Инфраструктурные плагины
@@ -48,6 +63,7 @@ export function buildApp(): FastifyInstance {
   app.register(documentsRoutes);
   app.register(communityRoutes);
   app.register(subscriptionRoutes);
+  app.register(packagesRoutes);
 
   return app;
 }

@@ -14,13 +14,14 @@ const BASE_CHECKLIST = [
 
 export type VisaRecommendation = { type: string; note: string };
 
-export function recommendVisa(profile: Profile | null): {
+export function recommendVisa(profile: Profile | null, overrideCountry?: string | null): {
   country: string | null;
   recommendations: VisaRecommendation[];
   checklist: string[];
   firstStep: string | null;
 } {
-  const country = profile?.targetCountry ?? null;
+  // Приоритет: явно выбранная в помощнике страна, иначе targetCountry из профиля.
+  const country = overrideCountry ?? profile?.targetCountry ?? null;
   const card = country ? findCountry(country) : undefined;
 
   const recommendations: VisaRecommendation[] = [];

@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { ActivityIndicator, FlatList, Text, TouchableOpacity, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, ErrorText, Screen, Subtitle, Title } from '../ui';
+import { GuideChecklist } from './GuideChecklist';
 import { useAuth } from '../../store/auth';
 import { getDocuments, addDocument, deleteDocument } from '../../api/account';
 import { pickDocument, openDocument } from '../../lib/documentFile';
+import { documentSteps } from '../../lib/guidance';
 import { humanError } from '../../lib/errors';
 import { colors, font, spacing } from '../../theme';
 
@@ -88,6 +90,15 @@ export function DocumentsScreen() {
           data={docs.data?.documents ?? []}
           keyExtractor={(d) => d.id}
           contentContainerStyle={{ gap: spacing.sm, paddingTop: spacing.sm, paddingBottom: 24 }}
+          ListHeaderComponent={
+            <View style={{ paddingBottom: spacing.sm }}>
+              <GuideChecklist
+                title="Какие документы собрать"
+                subtitle="Рекомендованный пакет. Нажми на пункт — увидишь совет куратора."
+                items={documentSteps}
+              />
+            </View>
+          }
           renderItem={({ item }) => (
             <Card>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>

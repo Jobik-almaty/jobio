@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../store/auth';
 import { getCredits, streamMessage, type RequestKind, type Tier } from '../../api/chat';
+import { RichText } from '../../lib/RichText';
 import { colors, font, radius, spacing } from '../../theme';
 
 type Msg = { id: string; role: 'user' | 'assistant'; content: string; streaming?: boolean };
@@ -64,6 +65,7 @@ export function ChatScreen() {
           setMessages((m) => m.map((x) => (x.id === botId ? { ...x, streaming: false } : x)));
           setCredits(e.creditsRemaining);
           setSending(false);
+          scrollDown();
         },
         onError: (msg) => {
           setMessages((m) => m.map((x) => (x.id === botId ? { ...x, content: `⚠️ ${msg}`, streaming: false } : x)));
@@ -87,7 +89,7 @@ export function ChatScreen() {
       </View>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView ref={scroller} contentContainerStyle={s.list} keyboardShouldPersistTaps="handled">
+        <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={s.list} keyboardShouldPersistTaps="handled">
           {empty ? (
             <View style={{ gap: spacing.sm }}>
               <Text style={s.hint}>Я знаю твой профиль и помогу с работой, жильём, визами и переездом. С чего начнём?</Text>
@@ -100,7 +102,11 @@ export function ChatScreen() {
           ) : (
             messages.map((m) => (
               <View key={m.id} style={[s.bubble, m.role === 'user' ? s.bubbleUser : s.bubbleBot]}>
-                <Text style={s.bubbleText}>{m.content || (m.streaming ? '…' : '')}</Text>
+                {m.role === 'assistant' ? (
+                  m.content ? <RichText content={m.content} /> : <Text style={s.bubbleText}>{m.streaming ? '…' : ''}</Text>
+                ) : (
+                  <Text style={s.bubbleText}>{m.content}</Text>
+                )}
               </View>
             ))
           )}
@@ -136,7 +142,7 @@ const s = StyleSheet.create({
   title: { color: colors.text, fontSize: font.h2, fontWeight: '700' },
   badge: { backgroundColor: colors.surfaceAlt, borderRadius: radius.full, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
   badgeText: { color: colors.accent, fontSize: font.small, fontWeight: '600' },
-  list: { padding: spacing.lg, gap: spacing.sm },
+  list: { padding: spacing.lg, paddingBottom: spacing.xl, gap: spacing.sm, flexGrow: 1 },
   hint: { color: colors.textMuted, fontSize: font.body, lineHeight: 22, marginBottom: spacing.sm },
   quick: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.md, padding: spacing.md },
   quickText: { color: colors.text, fontSize: font.body },

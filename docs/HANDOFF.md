@@ -1,7 +1,70 @@
 # Jobio — Handoff (состояние проекта)
 
 > Этот файл — точка входа для новой сессии. Прочитай его целиком, и ты в контексте.
-> Дата последнего обновления: 2026-06-14 (сессия: git, Neon, iOS-симулятор).
+> Дата последнего обновления: 2026-06-30 (сессия: багфиксы после живого прогона на симуляторе).
+
+## ⚡️ Сессия 2026-06-28…30 — багфиксы по живому прогону (Сергей тестировал на симуляторе)
+
+Backend-тесты **101/101 зелёные**, typecheck app+backend чистые. Всё в рабочем дереве, **НЕ закоммичено**.
+
+**Починено по скринам Сергея:**
+1. **Чат не дочитывался до конца** — у `ScrollView` не было `flex:1`; добавлен + докрутка после ответа (`ChatScreen.tsx`).
+2. **Вкладки вакансий схлопывались** — ряд чипов получил фикс-высоту (`tabsBar`, height 40), `FlatList` — `flex:1` (`JobsScreen.tsx`).
+3. **Страны/тарифы/каналы не грузились (P2021)** — в Neon не было новых таблиц. **Схема накачена: `npx prisma db push` выполнен, таблицы есть.** `/countries` устойчив к отсутствию `CountryStat` (try/catch).
+4. **Виза: заявка на сопровождение** — модель `VisaLead`, `POST /visa/lead`, форма в `VisaScreen` (контакт префилится из email).
+5. **Профиль: инлайн-редактор по шагам** — новый `app/src/screens/profile/ProfileSetup.tsx` заменил read-only чеклист в `ProfileHomeScreen`; тап по шагу → поля блока + совет куратора + «Сохранить» (PATCH /profile частичным патчем). Старый `EditProfileScreen` больше не вызывается (не удалён).
+6. **Каналы: градации (категории)** — 7 категорий (`CHANNEL_CATEGORIES` в `backend/src/routes/community.ts`: travel/work/docs/housing/life/dating/general), `GET /community/channel-categories`, фильтр `?topic=`, чипы-фильтр + выбор категории при создании (`CommunityScreen.tsx`). Поле `topic` переиспользовано — миграция не нужна.
+7. **КОРНЕВОЙ ФИКС: кнопка «Вступить» падала с 400** — api-клиент шлёт `Content-Type: application/json` без тела на bodyless-POST, Fastify падал на парсинге пустого JSON. Фикс: в `backend/src/app.ts` кастомный content-type parser — пустое тело = `{}`. Это чинит ВСЕ bodyless-POST (join канала, клик по стране). Плюс UX: не-участник видит в канале баннер «Вступить в канал» вместо поля ввода (`ChannelScreen.tsx`, param `joined` в навигации).
+8. **Скорость** — QueryClient: `staleTime: 60s`, без refetchOnWindowFocus (`App.tsx`); **watchman установлен** (brew) — Metro стартует быстро.
+
+**Осталось от Сергея:** Adzuna-ключи в `backend/.env`; реальные тексты кураторов в `app/src/lib/guidance.ts`. **Осталось техдолга:** migration-файл для деплоя не сгенерирован (в Neon схема накачена db push'ем); всё не закоммичено; `EditProfileScreen` — сирота.
+
+---
+
+
+## ⚡️ Сессия 2026-06-28 — фиксы по карте Xmind (владелец прислал mind-map «функционалка»)
+
+Все правки сделаны, **backend-тесты 99/99 зелёные** (`cd backend && CHECKPOINT_DISABLE=1 npm run test:all`), typecheck app и backend чистые.
+
+**Сделано:**
+- **Чат:** кликабельные ссылки + аккуратный markdown в ответах ИИ (`app/src/lib/RichText.tsx`); системный промпт переписан на простые ответы без частокола `###`/тире и с уточняющими вопросами перед планом (`backend/src/lib/prompt.ts`).
+- **Вакансии:** вкладки-категории (IT/фермы/общепит/заводы/склады/курьеры/водители/врачи/клининг/няни/SMM/мобилограф/фриланс); реальный источник **Adzuna** по всем секторам (нужны креды — см. ниже) + Remotive для IT + категорийный реалистичный мок-фолбэк (`backend/src/lib/jobsProvider.ts`, `app/src/screens/main/JobsScreen.tsx`, эндпоинт `/jobs/categories`).
+- **Гид · страны:** список расширен 10→31 с полем `popularity` (сорт по интересу СНГ) и рейтингом кликабельности 👀 (модель `CountryStat`, `POST /countries/:code/click`) (`backend/src/lib/countries.ts`).
+- **Гид · визы:** выбор страны в помощнике → доки под неё (`GET /visa?country=`), блок допродажи сопровождения (`app/src/screens/guide/VisaScreen.tsx`).
+- **Сообщества:** лёгкие каналы как в ТГ — создание/вступление/сообщения, опрос раз в 5с (модели `Channel`/`ChannelMember`/`ChannelMessage`, роуты в `community.ts`, экраны `CommunityScreen.tsx` + новый `ChannelScreen.tsx`, стек `CommunityFlow`).
+- **Тарифы → пакеты по странам** (решение владельца: уйти с кредитов на пакеты). Модель `CountryPackage`, роуты `backend/src/routes/packages.ts` (`GET /packages`, `POST /packages/buy`, `GET /packages/active`), экран `PaywallScreen.tsx`. Цены 1/3/6 мес = **$40 / $90 (старая $120) / $160 (старая $240)**, спец-цены зачёркнуты. Блок «доступ персональный» (защита от перепродажи: пакет привязан к userId). **Кредиты оставлены движком под капотом** (питают чат/CV; покупка пакета пополняет кредиты) — чтобы не переписывать чат и не ломать тесты.
+- **Профиль/документы:** поэтапные чеклисты «что конкретно нужно» + советы кураторов (`app/src/lib/guidance.ts`, компонент `app/src/screens/profile/GuideChecklist.tsx`). ⚠️ Тексты советов — **дефолтные заглушки**, заменить на реальную обратку от кураторов/спецов.
+- **CV-генератор:** затачивается под страну активного пакета (`POST /cv` принимает `country`, проверяет `hasActivePackage`).
+
+**Схема БД изменена** (новые модели: `CountryStat`, `Channel`, `ChannelMember`, `ChannelMessage`, `CountryPackage`). Тесты накатывают её через `prisma db push` автоматически. **Для Neon/прода миграция ЕЩЁ НЕ создана** — перед `npm run dev` на Neon выполнить `cd backend && CHECKPOINT_DISABLE=1 npx prisma db push` (или сгенерировать миграцию через `prisma migrate diff` для git/деплоя).
+
+**Нужны креды владельца:** **Adzuna** (`ADZUNA_APP_ID` + `ADZUNA_APP_KEY` с https://developer.adzuna.com/, бесплатно) в `backend/.env` — без них не-IT категории отдают мок, IT — живой Remotive.
+
+## 🚀 Как запускать (грабли пройдены — не повторять)
+
+**Тесты backend:** `cd backend && CHECKPOINT_DISABLE=1 npm run test:all` → 99 проверок.
+- `CHECKPOINT_DISABLE=1` обязателен: без него `prisma`/`npx` виснут на сетевой проверке в песочнице.
+- Если падает `P1001 … 127.0.0.1:5433` — это осиротевшие процессы от прошлых прогонов держат порт. Убить: `pkill -9 -f "pglite-server|auth.flow|chat.flow|modules.flow"` и заново.
+
+**Backend dev:** `cd /Users/hali/Desktop/приложуха/backend && npm run dev` → `Server listening … :3000`. Проверка: `curl http://localhost:3000/health`. Если `EADDRINUSE :3000` — порт занят: `lsof -ti :3000 | xargs kill -9`.
+
+**Приложение на iOS-симуляторе** — рабочая команда (всё остальное ломалось):
+```
+cd /Users/hali/Desktop/приложуха/app
+REACT_NATIVE_PACKAGER_HOSTNAME=127.0.0.1 npx expo start --go
+```
+затем нажать `i`. Почему именно так:
+- `--go` форсит **Expo Go** (иначе Expo стартует в режиме *development build* → ошибка `Required property 'ios.bundleIdentifier'`; bundleIdentifier теперь добавлен в `app.json`, но Expo Go всё равно нужен).
+- `REACT_NATIVE_PACKAGER_HOSTNAME=127.0.0.1` — иначе `--localhost` биндит Metro только на IPv6 `[::1]`, а Expo Go стучится на IPv4 `127.0.0.1` → «Could not connect to the server». Этот вариант слушает оба.
+- **Телефон через QR не вариант:** App Store-версия Expo Go старее SDK 56 → «Project is incompatible». Только симулятор (туда Expo ставит подходящую версию сам).
+- **Нет watchman → `expo start` стартует ~4 минуты** (путь с кириллицей `приложуха` + ручной обход файлов). Ускорить разово: `NONINTERACTIVE=1 brew install watchman`.
+
+**`app.json` обновлён:** добавлены `scheme: "jobio"`, `ios.bundleIdentifier`/`android.package` = `com.jobio.app`.
+
+**⏳ Незакрытое на конце сессии:** симулятор показывал чёрный экран и не реагировал, ХОТЯ backend отдавал `GET /credits → 200` (т.е. приложение залогинено и общается с бэком — стек живой). Похоже, завис сам Симулятор. Следующий шаг: перезапустить Симулятор (Cmd+Q → `open -a Simulator` → `i`) или `Device → Erase All Content and Settings`, затем проверить, что открывается экран Jobio.
+
+---
+
 
 ## Что это
 **Jobio** — мобильное приложение для международной релокации с ИИ-помощником в ядре.
