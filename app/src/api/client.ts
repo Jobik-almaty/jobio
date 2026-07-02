@@ -1,9 +1,21 @@
 // Тонкий HTTP-клиент к backend Jobio.
-// Базовый URL берётся из app.json → expo.extra.apiUrl (по умолчанию localhost).
+// Базовый URL, по приоритету:
+//   1) EXPO_PUBLIC_API_URL (задаётся при сборке под прод),
+//   2) app.json → expo.extra.apiUrl (dev-значение, localhost),
+//   3) на вебе — тот же origin, что и сайт (backend раздаёт статику сам).
+import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 
-const API_URL =
-  (Constants.expoConfig?.extra?.apiUrl as string | undefined) ?? 'http://localhost:3000';
+function resolveApiUrl(): string {
+  const fromEnv = process.env.EXPO_PUBLIC_API_URL;
+  if (fromEnv) return fromEnv;
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && !window.location.origin.includes('localhost:8081')) {
+    return window.location.origin;
+  }
+  return (Constants.expoConfig?.extra?.apiUrl as string | undefined) ?? 'http://localhost:3000';
+}
+
+const API_URL = resolveApiUrl();
 
 export class ApiError extends Error {
   constructor(

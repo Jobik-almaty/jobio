@@ -37,3 +37,6 @@ backend/prisma/*.db
 *.mobileprovision
 ios/
 android/
+
+# Собранная веб-статика (билдится на хостинге скриптом build-web.sh)
+backend/public/
