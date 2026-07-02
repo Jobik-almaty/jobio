@@ -1,0 +1,8 @@
+{
+  "name": "jobio",
+  "private": true,
+  "description": "Jobio — монорепо: app (Expo) + backend (Fastify). Файл нужен, чтобы Nixpacks/Railway распознал Node-проект; сборка описана в railway.json.",
+  "engines": {
+    "node": ">=22"
+  }
+}
