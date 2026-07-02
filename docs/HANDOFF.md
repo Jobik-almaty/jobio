@@ -1,12 +1,15 @@
 # Jobio — Handoff (состояние проекта)
 
 > Этот файл — точка входа для новой сессии. Прочитай его целиком, и ты в контексте.
-> Дата последнего обновления: 2026-07-02 (сессия: коммит, восстановление пароля, rate-limit).
+> Дата последнего обновления: 2026-07-03 (сессия: деплой в продакшен).
 
 ## ⚡️ ПРОДАКШЕН: https://jobio-production-65ad.up.railway.app
 
-Задеплоено 2026-07-03. GitHub: Jobik-almaty/jobio (private), Railway-сервис собирает по git push. Проверено снаружи: сайт, регистрация, кредиты, вакансии (Remotive), SSE-чат Джобика, forgot. Грабли деплоя (уже решены): (1) без package.json в корне Nixpacks не ставил Node; (2) первый деплой шёл без Variables; (3) домен смотрел на порт 3000, а Railway инжектил свой PORT → добавлена переменная PORT=3000.
-Осталось от владельца: ключи Resend + Adzuna в Railway Variables.
+Задеплоено 2026-07-03. GitHub: **Jobik-almaty/jobio** (private; `gh` на Маке авторизован под Jobik-almaty), Railway пересобирает по git push (~3 мин). Проверено снаружи: сайт, регистрация, кредиты, вакансии (Remotive), SSE-чат Джобика, forgot. Грабли деплоя (уже решены): (1) без package.json в корне Nixpacks не ставил Node; (2) первый деплой шёл без Variables; (3) домен смотрел на порт 3000, а Railway инжектил свой PORT → добавлена переменная PORT=3000.
+
+**▶️ ТОЧКА ПРОДОЛЖЕНИЯ (для новой сессии):** Сергей добавил в Railway Variables ключи Resend и Adzuna и сказал «сделал», но проверка показала: вакансии вне IT всё ещё `source: mock`, доставка письма не подтверждена. Первым делом: (1) спросить, пришло ли письмо с кодом на byakulenok11@gmail.com; (2) проверить имена переменных по скриншоту Variables (`RESEND_API_KEY`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`) и что нажата кнопка Apply/Deploy; (3) перепроверить: `curl -s "https://jobio-production-65ad.up.railway.app/jobs?category=warehouse&country=de" -H "Authorization: Bearer <токен>"` → source должен стать `adzuna`. Помнить про 30-мин TTL-кэш вакансий (обнуляется рестартом сервиса).
+
+**План после этого:** неделя тестов веб-версии (дать ссылку 5–10 людям) → Apple Developer $99 (оформить заранее, проверка 1–2 дня) → EAS-билд + TestFlight → IAP (RevenueCat) + Small Business Program → App Store. Потом Google Play ($25; личному аккаунту нужны 12 тестеров × 14 дней). Тексты кураторов в `app/src/lib/guidance.ts` — всё ещё заглушки.
 
 ## Сессия 2026-07-03 — прод-готовность деплоя
 
