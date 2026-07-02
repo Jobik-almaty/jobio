@@ -1,9 +1,21 @@
 import { useState } from 'react';
-import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
-import { WebView } from 'react-native-webview';
+import { Platform, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+
+// WebView — только нативные платформы; в браузере предпросмотр через <iframe>.
+// Импортируем лениво, чтобы модуль с нативным компонентом не грузился на вебе.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const WebView = Platform.OS === 'web' ? null : (require('react-native-webview').WebView as typeof import('react-native-webview').WebView);
+
+function CvPreview({ html }: { html: string }) {
+  if (Platform.OS === 'web') {
+    return <iframe srcDoc={html} style={{ border: 'none', width: '100%', height: '100%', backgroundColor: '#fff' }} title="CV preview" />;
+  }
+  const Native = WebView!;
+  return <Native originWhitelist={['*']} source={{ html }} style={{ backgroundColor: '#fff' }} />;
+}
 import { Button, ErrorText, Screen, Subtitle, Title } from '../ui';
 import { useAuth } from '../../store/auth';
 import { generateCv, getPackages } from '../../api/account';
@@ -52,6 +64,17 @@ export function CvScreen() {
   async function sharePdf() {
     setError(''); setSharing(true);
     try {
+      // Веб: печать в новой вкладке — браузер сам предложит «Сохранить как PDF».
+      if (Platform.OS === 'web') {
+        const w = window.open('', '_blank');
+        if (w) {
+          w.document.write(buildCvDocument(cvHtml, design));
+          w.document.close();
+          w.focus();
+          setTimeout(() => w.print(), 300);
+        }
+        return;
+      }
       const { uri } = await Print.printToFileAsync({ html: buildCvDocument(cvHtml, design) });
       if (!(await Sharing.isAvailableAsync())) {
         setError('Шеринг недоступен на этом устройстве');
@@ -114,7 +137,7 @@ export function CvScreen() {
         {cvHtml ? (
           <>
             <View style={{ height: 520, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: colors.border, backgroundColor: '#fff' }}>
-              <WebView originWhitelist={['*']} source={{ html: buildCvDocument(cvHtml, design) }} style={{ backgroundColor: '#fff' }} />
+              <CvPreview html={buildCvDocument(cvHtml, design)} />
             </View>
             <Button label={sharing ? 'Готовлю PDF…' : 'Поделиться PDF'} onPress={sharePdf} disabled={sharing} />
           </>

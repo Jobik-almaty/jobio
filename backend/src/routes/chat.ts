@@ -115,6 +115,9 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       Connection: 'keep-alive',
+      // Hijack обходит @fastify/cors — без этого заголовка браузер (веб-версия)
+      // блокирует SSE-ответ, хотя нативным клиентам он не нужен.
+      'Access-Control-Allow-Origin': '*',
     });
     const send = (data: unknown) => raw.write(`data: ${JSON.stringify(data)}\n\n`);
     send({ type: 'meta', threadId, model, kind, cost });
