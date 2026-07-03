@@ -9,6 +9,8 @@
 
 **▶️ ТОЧКА ПРОДОЛЖЕНИЯ (для новой сессии):** Ключи Resend/Adzuna **до сервиса НЕ дошли** — диагностировано точно: в `/health` добавлены булевы флаги интеграций (коммит `1a8b6c9`), прод отвечает `{"anthropic":true,"adzuna":false,"resend":false}`. Т.е. Сергей добавил переменные не туда (не тот сервис/environment), с опечаткой в имени, или не нажал Apply/Deploy. Ждём от Сергея: Railway → сервис jobio → Variables → `RESEND_API_KEY`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` → Deploy. Проверка после: `curl https://jobio-production-65ad.up.railway.app/health` → все три `true`; затем `/jobs?category=warehouse&country=de` → `source:"adzuna"`; затем `/auth/forgot` на byakulenok11@gmail.com → письмо с кодом в ящике. Помнить про 30-мин TTL-кэш вакансий (обнуляется рестартом сервиса) и rate-limit forgot 5/15мин.
 
+Дополнение (та же сессия): после того как Сергей потрогал Variables, билд Railway упал — `expo export` крашился в `getenv.boolish` на переменной `CI` с не-булевым значением в билд-окружении (видимо, случайная/кривая переменная). Вылечено коммитом `6ae14c2`: в buildCommand `CI=1 npx expo export -p web`; версия health → 0.1.1 (маркер деплоя). Деплой прошёл, но ключи всё ещё `false` — ждём корректного добавления переменных Сергеем (и пусть удалит случайную `CI`, если она есть в Variables).
+
 **План после этого:** неделя тестов веб-версии (дать ссылку 5–10 людям) → Apple Developer $99 (оформить заранее, проверка 1–2 дня) → EAS-билд + TestFlight → IAP (RevenueCat) + Small Business Program → App Store. Потом Google Play ($25; личному аккаунту нужны 12 тестеров × 14 дней). Тексты кураторов в `app/src/lib/guidance.ts` — всё ещё заглушки.
 
 ## Сессия 2026-07-03 — прод-готовность деплоя
