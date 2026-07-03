@@ -8,7 +8,7 @@ export async function healthRoutes(app: FastifyInstance): Promise<void> {
   app.get('/health', async () => ({
     status: 'ok',
     service: 'jobio-backend',
-    version: '0.1.0',
+    version: '0.1.1',
     timestamp: new Date().toISOString(),
     integrations: {
       anthropic: Boolean(config.anthropicApiKey),

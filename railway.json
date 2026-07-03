@@ -2,7 +2,7 @@
   "$schema": "https://railway.com/railway.schema.json",
   "build": {
     "builder": "NIXPACKS",
-    "buildCommand": "cd app && npm ci && npx expo export -p web && cd ../backend && npm ci && rm -rf public && cp -R ../app/dist public && npx prisma generate && npm run build"
+    "buildCommand": "cd app && npm ci && CI=1 npx expo export -p web && cd ../backend && npm ci && rm -rf public && cp -R ../app/dist public && npx prisma generate && npm run build"
   },
   "deploy": {
     "startCommand": "cd backend && npx prisma migrate deploy && npm start",
