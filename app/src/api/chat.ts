@@ -10,6 +10,13 @@ export function getCredits(token: string) {
   return api<Credits>('/credits', { token });
 }
 
+export type Thread = { id: string; title: string; createdAt: string };
+export type StoredMessage = { id: string; role: 'USER' | 'ASSISTANT'; content: string; createdAt: string };
+
+export const getThreads = (token: string) => api<{ threads: Thread[] }>('/chat/threads', { token });
+export const getThreadMessages = (token: string, id: string) =>
+  api<{ messages: StoredMessage[] }>(`/chat/threads/${id}/messages`, { token });
+
 type StreamHandlers = {
   onMeta?: (e: { threadId: string; model: string; kind: string; cost: number }) => void;
   onDelta?: (text: string) => void;

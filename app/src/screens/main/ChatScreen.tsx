@@ -11,7 +11,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../store/auth';
-import { getCredits, streamMessage, type RequestKind, type Tier } from '../../api/chat';
+import {
+  getCredits,
+  getThreadMessages,
+  getThreads,
+  streamMessage,
+  type RequestKind,
+  type Tier,
+} from '../../api/chat';
 import { RichText } from '../../lib/RichText';
 import { colors, font, radius, spacing } from '../../theme';
 
@@ -33,10 +40,45 @@ export function ChatScreen() {
   const [tier, setTier] = useState<Tier | null>(null);
   const threadId = useRef<string | undefined>(undefined);
   const scroller = useRef<ScrollView>(null);
+  const cancelStream = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (token) getCredits(token).then((c) => { setCredits(c.credits); setTier(c.tier); }).catch(() => {});
   }, [token]);
+
+  // Подхватываем последний разговор: без этого каждый запуск начинал новый тред,
+  // и переписка с Джобиком выглядела пропавшей.
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { threads } = await getThreads(token);
+        const last = threads[0];
+        if (!last || cancelled) return;
+        const { messages: stored } = await getThreadMessages(token, last.id);
+        if (cancelled) return;
+        threadId.current = last.id;
+        setMessages(
+          stored.map((m) => ({
+            id: m.id,
+            role: m.role === 'USER' ? 'user' : 'assistant',
+            content: m.content,
+          })),
+        );
+        scrollDown();
+      } catch {
+        /* нет истории или сеть — начинаем с чистого экрана */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  // Уход с экрана прерывает генерацию: сервер перестаёт тратить токены на ответ,
+  // который уже некому показать.
+  useEffect(() => () => cancelStream.current?.(), []);
 
   function scrollDown() {
     requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }));
@@ -52,7 +94,7 @@ export function ChatScreen() {
     setMessages((m) => [...m, userMsg, { id: botId, role: 'assistant', content: '', streaming: true }]);
     scrollDown();
 
-    streamMessage(
+    cancelStream.current = streamMessage(
       token,
       { content, kind, threadId: threadId.current },
       {

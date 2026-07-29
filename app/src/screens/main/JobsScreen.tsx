@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Linking, ScrollView, Switch, Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Field, Screen, Title } from '../ui';
@@ -13,8 +13,19 @@ export function JobsScreen() {
   const [relocation, setRelocation] = useState(false);
   const [category, setCategory] = useState('it');
 
+  // Ввод дебаунсим: без задержки каждое нажатие клавиши уходило в поиск
+  // и дёргало внешние источники вакансий.
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(query), 400);
+    return () => clearTimeout(t);
+  }, [query]);
+
   const cats = useQuery({ queryKey: ['jobCategories'], queryFn: () => getJobCategories() });
-  const jobs = useQuery({ queryKey: ['jobs', query, relocation, category], queryFn: () => searchJobs(token, { query, relocation, category }) });
+  const jobs = useQuery({
+    queryKey: ['jobs', debouncedQuery, relocation, category],
+    queryFn: () => searchJobs(token, { query: debouncedQuery, relocation, category }),
+  });
   const saved = useQuery({ queryKey: ['saved'], queryFn: () => getSavedJobs(token) });
   const savedIds = new Set((saved.data?.saved ?? []).map((j) => j.externalId));
 
@@ -84,7 +95,14 @@ export function JobsScreen() {
               </View>
             </View>
           )}
-          ListEmptyComponent={<Text style={s.empty}>В этой категории пока ничего не найдено</Text>}
+          // Сбой источника вакансий выглядел как «ничего не найдено» — а это разные вещи.
+          ListEmptyComponent={
+            <Text style={s.empty}>
+              {jobs.isError
+                ? 'Не удалось загрузить вакансии. Проверьте связь и потяните экран вниз.'
+                : 'В этой категории пока ничего не найдено'}
+            </Text>
+          }
         />
       )}
     </Screen>

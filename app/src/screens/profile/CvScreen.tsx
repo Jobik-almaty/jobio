@@ -11,7 +11,16 @@ const WebView = Platform.OS === 'web' ? null : (require('react-native-webview').
 
 function CvPreview({ html }: { html: string }) {
   if (Platform.OS === 'web') {
-    return <iframe srcDoc={html} style={{ border: 'none', width: '100%', height: '100%', backgroundColor: '#fff' }} title="CV preview" />;
+    // HTML резюме приходит от модели. sandbox без allow-scripts запрещает ему
+    // выполнять код и лезть к localStorage, где лежат токены сессии.
+    return (
+      <iframe
+        srcDoc={html}
+        sandbox=""
+        style={{ border: 'none', width: '100%', height: '100%', backgroundColor: '#fff' }}
+        title="CV preview"
+      />
+    );
   }
   const Native = WebView!;
   return <Native originWhitelist={['*']} source={{ html }} style={{ backgroundColor: '#fff' }} />;

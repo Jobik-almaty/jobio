@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { Button, Field, Screen, Subtitle, Title } from '../ui';
 import { useAuth } from '../../store/auth';
 import { completeOnboarding as completeOnboardingApi, patchOnboarding } from '../../api/profile';
+import { humanError } from '../../lib/errors';
 import { colors, font, radius, spacing } from '../../theme';
 
 const STEPS = [
@@ -38,6 +39,7 @@ export function OnboardingScreen() {
   const complete = useAuth((s) => s.completeOnboarding);
   const token = useAuth((s) => s.accessToken);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   // Ответы онбординга.
   const [goal, setGoal] = useState<string | null>(null);
@@ -72,12 +74,16 @@ export function OnboardingScreen() {
         if (relocationBudget) answers.relocationBudget = Number(relocationBudget);
         if (targetMoveDate.trim()) answers.targetMoveDate = targetMoveDate.trim();
 
-        await patchOnboarding(token, { currentStep: STEPS.length, answers }).catch(() => {});
-        await completeOnboardingApi(token).catch(() => {}); // переносит ответы в профиль
+        await patchOnboarding(token, { currentStep: STEPS.length, answers });
+        await completeOnboardingApi(token); // переносит ответы в профиль
       }
+      complete();
+    } catch (e) {
+      // Раньше ошибки глушились, а онбординг всё равно помечался пройденным:
+      // анкета исчезала, и при следующем входе её просили заполнить заново.
+      setSaveError(humanError(e));
     } finally {
       setSaving(false);
-      complete();
     }
   }
 
@@ -125,6 +131,9 @@ export function OnboardingScreen() {
       </ScrollView>
 
       <View style={{ gap: spacing.sm }}>
+        {!!saveError && (
+          <Text style={{ color: colors.danger, fontSize: font.small }}>{saveError}</Text>
+        )}
         <Button
           label={isLast ? (saving ? 'Сохраняю…' : 'Завершить') : 'Далее'}
           onPress={() => (isLast ? finish() : setStep((v) => v + 1))}

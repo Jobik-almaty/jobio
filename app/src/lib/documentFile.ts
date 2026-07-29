@@ -12,7 +12,9 @@ export type PickedDocument = {
   dataUri: string;
 };
 
-const MAX_BYTES = 12 * 1024 * 1024; // запас под лимит тела бэкенда (15 МБ)
+// base64 раздувает файл примерно в 1.34 раза, поэтому 12 МБ превращались в ~16 МБ
+// тела и упирались в лимит бэкенда (15 МБ). 8 МБ проходят с запасом.
+const MAX_BYTES = 8 * 1024 * 1024;
 
 // Открывает системный выбор файла, читает в base64. null — если отменили.
 export async function pickDocument(): Promise<PickedDocument | null> {
@@ -20,7 +22,7 @@ export async function pickDocument(): Promise<PickedDocument | null> {
   if (res.canceled || !res.assets?.length) return null;
   const a = res.assets[0];
   if (a.size && a.size > MAX_BYTES) {
-    throw new Error('Файл слишком большой (до 12 МБ)');
+    throw new Error('Файл слишком большой (до 8 МБ)');
   }
   const base64 = await FileSystem.readAsStringAsync(a.uri, { encoding: 'base64' });
   const mimeType = a.mimeType ?? 'application/octet-stream';

@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Screen, Subtitle, Title } from '../ui';
 import { useAuth } from '../../store/auth';
 import { getPackages, buyPackage } from '../../api/account';
+import { humanError } from '../../lib/errors';
 import { colors, font, radius, spacing } from '../../theme';
 
 export function PaywallScreen() {
@@ -12,6 +13,8 @@ export function PaywallScreen() {
   const pkgs = useQuery({ queryKey: ['packages'], queryFn: () => getPackages(token) });
   const [country, setCountry] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   if (pkgs.isLoading || !pkgs.data) return <Screen><ActivityIndicator color={colors.primary} /></Screen>;
   const { plans, countries, active } = pkgs.data;
@@ -20,10 +23,17 @@ export function PaywallScreen() {
   async function buy(months: number) {
     if (!country) return;
     setBusy(true);
+    setError('');
+    setNotice('');
     try {
-      await buyPackage(token, country, months);
+      const res = await buyPackage(token, country, months);
       qc.invalidateQueries({ queryKey: ['packages'] });
       qc.invalidateQueries({ queryKey: ['credits'] });
+      setNotice(`Пакет активирован, начислено ${res.creditsAdded} кредитов.`);
+    } catch (e) {
+      // Раньше ошибка проглатывалась: кнопка просто переставала мигать,
+      // и пользователь не понимал, купил он доступ или нет.
+      setError(humanError(e));
     } finally {
       setBusy(false);
     }
@@ -71,6 +81,12 @@ export function PaywallScreen() {
 
         {/* Тарифы-сроки со спец-ценой */}
         <Subtitle>2. Срок доступа</Subtitle>
+        {!!error && (
+          <Text style={{ color: colors.danger, fontSize: font.small }}>{error}</Text>
+        )}
+        {!!notice && (
+          <Text style={{ color: colors.accent, fontSize: font.small }}>{notice}</Text>
+        )}
         {plans.map((p) => (
           <Card key={p.months}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
