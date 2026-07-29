@@ -30,3 +30,14 @@ export const config = {
 } as const;
 
 export const isProd = config.env === 'production';
+
+// Мок-покупки (смена тарифа и покупка пакета без оплаты) открыты только вне прода:
+// иначе любой авторизованный пользователь бесконечно пополняет себе кредиты и тратит
+// деньги на Claude API. На время демо включаются осознанно: ALLOW_MOCK_PURCHASES=1.
+export const allowMockPurchases = !isProd || process.env.ALLOW_MOCK_PURCHASES === '1';
+
+// В проде секрет подписи JWT обязателен. С дефолтом из репозитория любой, кто видел
+// исходники, подписал бы токен от имени любого пользователя — падаем до старта сервера.
+if (isProd && (process.env.JWT_SECRET ?? '').length < 32) {
+  throw new Error('JWT_SECRET обязателен в production и должен быть не короче 32 символов');
+}

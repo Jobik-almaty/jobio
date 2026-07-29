@@ -43,3 +43,19 @@ export function activePackages(prisma: PrismaClient, userId: string) {
 export function expiryFromNow(months: number): Date {
   return new Date(Date.now() + months * 30 * DAY_MS);
 }
+
+// Срок нового пакета: продлеваем от действующего, если он ещё не истёк, иначе от «сейчас».
+// Без этого повторная покупка до окончания срока просто сжигала бы оплаченные дни.
+export async function expiryForPurchase(
+  prisma: PrismaClient,
+  userId: string,
+  country: string,
+  months: number,
+): Promise<Date> {
+  const active = await prisma.countryPackage.findFirst({
+    where: { userId, country: country.toUpperCase(), expiresAt: { gt: new Date() } },
+    orderBy: { expiresAt: 'desc' },
+  });
+  const base = active ? active.expiresAt.getTime() : Date.now();
+  return new Date(base + months * 30 * DAY_MS);
+}

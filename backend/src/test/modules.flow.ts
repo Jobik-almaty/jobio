@@ -63,6 +63,8 @@ check('слишком короткий рассказ → 400', r.statusCode ===
 r = await post('/profile/ai-fill', { text: 'Я сварщик из Караганды, 12 лет опыта, хочу в Германию с семьёй.' });
 check('нераспознанный ответ модели → 422', r.statusCode === 422);
 check('профиль не изменён при 422', (await get('/profile')).json().profile.occupation === 'Backend Developer');
+// Модель отработала — токены оплачены, поэтому кредит списывается и при неудачном разборе.
+check('за неудачный разбор списан 1 кредит (30−1)', r.json().creditsRemaining === 29);
 
 // ─── ВАКАНСИИ ─────────────────────────────────────────────
 console.log('— Вакансии');
@@ -123,7 +125,7 @@ console.log('— CV-генератор');
 r = await post('/cv', { standard: 'europass' });
 check('POST /cv → 200', r.statusCode === 200);
 check('CV-текст получен', typeof r.json().cv === 'string' && r.json().cv.length > 0);
-check('списано до 22 кредитов (30−8)', r.json().creditsRemaining === 22);
+check('списано до 21 кредита (29−8)', r.json().creditsRemaining === 21);
 const design = r.json().design as { accent?: string; font?: string; layout?: string } | undefined;
 check('дизайн-токены в ответе', !!design && /^#[0-9a-f]{6}$/i.test(design.accent ?? '') && !!design.font && !!design.layout);
 await app.prisma.subscription.update({ where: { userId: tokenUserId(token) }, data: { credits: 0 } });

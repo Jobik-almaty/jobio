@@ -7,12 +7,26 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 
 function resolveApiUrl(): string {
+  // Хвостовой слэш склеился бы с путём в `//auth/login`, поэтому срезаем.
+  const strip = (url: string) => url.replace(/\/+$/, '');
+
   const fromEnv = process.env.EXPO_PUBLIC_API_URL;
-  if (fromEnv) return fromEnv;
+  if (fromEnv) return strip(fromEnv);
+
   if (Platform.OS === 'web' && typeof window !== 'undefined' && !window.location.origin.includes('localhost:8081')) {
-    return window.location.origin;
+    // Фолбэк верен, только когда сайт и API на одном домене. Если фронт живёт
+    // отдельно (Vercel), запросы уйдут в никуда — предупреждаем явно, иначе
+    // симптом выглядит как «сервер сломался».
+    if (!__DEV__) {
+      console.warn(
+        '[Jobio] EXPO_PUBLIC_API_URL не задан при сборке — запросы уйдут на',
+        window.location.origin,
+        '. Задайте переменную в настройках хостинга и пересоберите.',
+      );
+    }
+    return strip(window.location.origin);
   }
-  return (Constants.expoConfig?.extra?.apiUrl as string | undefined) ?? 'http://localhost:3000';
+  return strip((Constants.expoConfig?.extra?.apiUrl as string | undefined) ?? 'http://localhost:3000');
 }
 
 const API_URL = resolveApiUrl();
@@ -63,7 +77,9 @@ export async function api<T>(path: string, opts: Options = {}, _retried = false)
   const res = await fetch(`${API_URL}${path}`, {
     method: opts.method ?? 'GET',
     headers: {
-      'Content-Type': 'application/json',
+      // Content-Type только когда есть тело: на GET он лишний и раздувает
+      // список заголовков в CORS-preflight после переезда фронта на свой домен.
+      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
       ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
     },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
@@ -80,7 +96,18 @@ export async function api<T>(path: string, opts: Options = {}, _retried = false)
     throw new ApiError(res.status, msg);
   }
 
-  return res.json() as Promise<T>;
+  // 204 (DELETE, logout) и пустое тело — разбирать нечего, иначе res.json() бросит.
+  if (res.status === 204 || res.headers.get('content-length') === '0') {
+    return undefined as T;
+  }
+
+  try {
+    return (await res.json()) as T;
+  } catch {
+    // Вместо «Что-то пошло не так»: обычно сюда попадает HTML — значит запрос
+    // ушёл не на API, а на сам сайт (не задан EXPO_PUBLIC_API_URL).
+    throw new ApiError(res.status, 'Сервер вернул неожиданный ответ. Проверьте адрес API.');
+  }
 }
 
 export { API_URL };

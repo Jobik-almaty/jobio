@@ -6,13 +6,16 @@ import type { AuthUser, Locale } from '../api/auth';
 import { ApiError, setRefreshHandler } from '../api/client';
 import { getOnboarding } from '../api/profile';
 import { clearTokens, getAccessToken, getRefreshToken, saveTokens } from '../lib/storage';
+import { queryClient } from '../lib/queryClient';
 
 // Статус завершённости онбординга с бэкенда (не валит логин при ошибке).
+// При сбое считаем онбординг пройденным: гонять действующего пользователя по анкете
+// из-за моргнувшей сети хуже, чем не показать её новичку (её видно из профиля).
 async function fetchOnboarded(token: string): Promise<boolean> {
   try {
     return (await getOnboarding(token)).onboarding.completed;
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -98,6 +101,8 @@ export const useAuth = create<AuthState>((set) => ({
     const refresh = await getRefreshToken();
     if (refresh) await authApi.logout(refresh).catch(() => {});
     await clearTokens();
+    // Профиль, чаты и документы остались бы в кэше и показались следующему вошедшему.
+    queryClient.clear();
     set({ status: 'signedOut', user: null, accessToken: null, onboarded: false });
   },
 
@@ -116,6 +121,7 @@ export const useAuth = create<AuthState>((set) => ({
       }
     }
     await clearTokens();
+    queryClient.clear();
     set({ status: 'signedOut', user: null, accessToken: null });
     return null;
   },

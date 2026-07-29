@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import cors from '@fastify/cors';
 import sensible from '@fastify/sensible';
@@ -29,6 +29,9 @@ export function buildApp(): FastifyInstance {
     // 15 МБ — под загрузку документов как base64 data-URI (паспорт/диплом).
     // При переходе на S3/R2 тело снова станет лёгким (только ссылка), лимит можно вернуть.
     bodyLimit: 15 * 1024 * 1024,
+    // За прокси Railway req.ip без этого равен адресу прокси — один и тот же у всех
+    // клиентов, и лимиты на /auth превращаются в общую корзину на весь продукт.
+    trustProxy: true,
     logger: isProd
       ? true
       : { transport: { target: 'pino-pretty', options: { translateTime: 'HH:MM:ss', ignore: 'pid,hostname' } } },
@@ -48,8 +51,21 @@ export function buildApp(): FastifyInstance {
     }
   });
 
+  // Внутренние ошибки не должны утекать клиенту текстом (Prisma рассказывает о схеме).
+  // Ошибки с явным statusCode (валидация, rate-limit) отдаём как есть.
+  app.setErrorHandler((err: FastifyError, req, reply) => {
+    const status = err.statusCode ?? 500;
+    if (status >= 500) {
+      req.log.error(err);
+      return reply.code(status).send({ error: 'InternalError', message: 'Внутренняя ошибка сервера' });
+    }
+    return reply.code(status).send({ error: err.name || 'Error', message: err.message });
+  });
+
   // Инфраструктурные плагины
-  app.register(cors, { origin: true });
+  // maxAge: после переезда фронта на отдельный домен каждый запрос предваряется
+  // preflight'ом — без кэша это лишний round-trip на каждый вызов API.
+  app.register(cors, { origin: true, maxAge: 86_400 });
   // Глобально выключен; включается точечно на чувствительных роутах
   // (auth) через config.rateLimit в опциях роута. Ключ — IP клиента.
   app.register(rateLimit, { global: false });

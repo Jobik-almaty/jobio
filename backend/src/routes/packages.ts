@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { COUNTRIES, findCountry } from '../lib/countries.js';
-import { PACKAGE_PLANS, planByMonths, activePackages, expiryFromNow } from '../lib/packages.js';
+import { PACKAGE_PLANS, planByMonths, activePackages, expiryForPurchase } from '../lib/packages.js';
 import { getSubscription } from '../lib/credits.js';
+import { allowMockPurchases } from '../config.js';
 
 export async function packagesRoutes(app: FastifyInstance): Promise<void> {
   // Каталог пакетов + список стран + активные пакеты пользователя.
@@ -18,6 +19,14 @@ export async function packagesRoutes(app: FastifyInstance): Promise<void> {
   // Покупка пакета (МОК IAP — в проде через App Store / Google Play).
   // Покупка привязана к аккаунту: это и есть защита от перепродажи доступа.
   app.post('/packages/buy', { preHandler: [app.authenticate] }, async (req, reply) => {
+    // Без реальной оплаты роут выдаёт кредиты любому желающему, поэтому в проде закрыт.
+    if (!allowMockPurchases) {
+      return reply.code(501).send({
+        error: 'PaymentNotConfigured',
+        message: 'Оплата ещё не подключена. Покупка появится вместе с App Store / Google Play.',
+      });
+    }
+
     const parsed = z.object({
       country: z.string().min(2),
       months: z.number().int(),
@@ -35,15 +44,15 @@ export async function packagesRoutes(app: FastifyInstance): Promise<void> {
         country: country.code,
         months: plan.months,
         priceUsd: plan.priceUsd,
-        expiresAt: expiryFromNow(plan.months),
+        expiresAt: await expiryForPurchase(app.prisma, req.user.sub, country.code, plan.months),
       },
     });
 
-    // Покупка пакета пополняет кредиты ИИ (питают чат/CV).
+    // Покупка пополняет корзину оплаченных кредитов — она не сгорает при смене периода.
     await getSubscription(app.prisma, req.user.sub);
     await app.prisma.subscription.update({
       where: { userId: req.user.sub },
-      data: { credits: { increment: plan.credits } },
+      data: { purchasedCredits: { increment: plan.credits } },
     });
 
     return reply.code(201).send({ package: pkg, creditsAdded: plan.credits });

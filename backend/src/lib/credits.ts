@@ -9,8 +9,15 @@ export class InsufficientCreditsError extends Error {
   }
 }
 
+// Кредиты живут в двух корзинах с разным сроком жизни: `credits` — квота тарифа,
+// она сгорает и начисляется заново каждый период; `purchasedCredits` — оплаченные
+// пакетом, они не сгорают. Пользователю показывается и тратится сумма.
+export function availableCredits(sub: Subscription): number {
+  return sub.credits + sub.purchasedCredits;
+}
+
 // Возвращает подписку пользователя, создавая FREE при первом обращении
-// и обнуляя/начисляя кредиты, если расчётный период истёк.
+// и начисляя квоту тарифа заново, если расчётный период истёк.
 export async function getSubscription(prisma: PrismaClient, userId: string): Promise<Subscription> {
   let sub = await prisma.subscription.findUnique({ where: { userId } });
   if (!sub) {
@@ -19,6 +26,7 @@ export async function getSubscription(prisma: PrismaClient, userId: string): Pro
     });
   }
   if (sub.periodResetAt <= new Date()) {
+    // Обновляется только квота тарифа. purchasedCredits не трогаем — они оплачены.
     sub = await prisma.subscription.update({
       where: { userId },
       data: { credits: TIER_CREDITS[sub.tier], periodResetAt: new Date(Date.now() + PERIOD_MS) },
@@ -27,13 +35,22 @@ export async function getSubscription(prisma: PrismaClient, userId: string): Pro
   return sub;
 }
 
-// Списывает кредиты атомарно. Бросает InsufficientCreditsError, если не хватает.
+// Списывает кредиты одним UPDATE: сначала из квоты тарифа, остаток — из купленных.
+// Проверка достатка стоит в WHERE, поэтому параллельные запросы не могут увести баланс
+// в минус (read-modify-write в приложении такой гарантии не давал).
 export async function debitCredits(prisma: PrismaClient, userId: string, amount: number): Promise<number> {
-  const sub = await getSubscription(prisma, userId);
-  if (sub.credits < amount) throw new InsufficientCreditsError(sub.credits, amount);
-  const updated = await prisma.subscription.update({
-    where: { userId },
-    data: { credits: { decrement: amount } },
-  });
-  return updated.credits;
+  await getSubscription(prisma, userId); // гарантируем наличие подписки и актуальный период
+  const rows = await prisma.$queryRaw<{ credits: number; purchasedCredits: number }[]>`
+    UPDATE "Subscription"
+       SET "credits" = GREATEST("credits" - ${amount}, 0),
+           "purchasedCredits" = "purchasedCredits" - GREATEST(${amount} - "credits", 0)
+     WHERE "userId" = ${userId} AND "credits" + "purchasedCredits" >= ${amount}
+    RETURNING "credits", "purchasedCredits"`;
+
+  if (rows.length === 0) {
+    const sub = await getSubscription(prisma, userId);
+    throw new InsufficientCreditsError(availableCredits(sub), amount);
+  }
+  // Драйвер отдаёт значения сырого SQL строками — без Number() сложение склеит их.
+  return Number(rows[0].credits) + Number(rows[0].purchasedCredits);
 }

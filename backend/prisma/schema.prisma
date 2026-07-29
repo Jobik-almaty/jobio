@@ -54,7 +54,8 @@ model Subscription {
   user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   tier          Tier      @default(FREE)
   status        SubStatus @default(ACTIVE)
-  credits       Int       @default(30) // остаток кредитов в текущем периоде
+  credits          Int    @default(30) // квота тарифа: сгорает и начисляется заново каждый период
+  purchasedCredits Int    @default(0)  // куплено пакетами: не сгорает при смене периода
   periodResetAt DateTime               // когда начисляется новая порция
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt

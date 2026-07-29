@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { searchJobs, JOB_CATEGORIES, type JobCategory } from '../lib/jobsProvider.js';
 import { matchJobs, NoProfileError } from '../lib/matching.js';
 import { chooseModel, creditCost } from '../lib/tiers.js';
-import { debitCredits, getSubscription } from '../lib/credits.js';
+import { debitCredits, getSubscription, availableCredits } from '../lib/credits.js';
 
 const matchSchema = z.object({
   category: z.string().optional(),
@@ -48,10 +48,10 @@ export async function jobsRoutes(app: FastifyInstance): Promise<void> {
 
     const sub = await getSubscription(app.prisma, userId);
     const cost = creditCost('match');
-    if (sub.credits < cost) {
+    if (availableCredits(sub) < cost) {
       return reply.code(402).send({
         error: 'InsufficientCredits',
-        remaining: sub.credits,
+        remaining: availableCredits(sub),
         required: cost,
         message: 'Недостаточно кредитов. Обновите тариф для продолжения.',
       });
@@ -71,7 +71,7 @@ export async function jobsRoutes(app: FastifyInstance): Promise<void> {
       });
 
       // Списываем кредиты только если реально что-то подобрали.
-      let remaining = sub.credits;
+      let remaining = availableCredits(sub);
       if (consideredCount > 0) remaining = await debitCredits(app.prisma, userId, cost);
 
       return {

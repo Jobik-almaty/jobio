@@ -6,23 +6,27 @@ import { hashPassword, verifyPassword } from '../lib/password.js';
 import { issueTokens } from '../lib/tokens.js';
 import { sendPasswordResetEmail } from '../lib/mailer.js';
 
+// Email нормализуем на входе: иначе «Ivan@mail.ru» и «ivan@mail.ru» создают
+// два аккаунта, а вход под другим регистром выглядит как «неверный пароль».
+const emailField = z.string().email().transform((v) => v.trim().toLowerCase());
+
 const registerSchema = z.object({
-  email: z.string().email(),
+  email: emailField,
   password: z.string().min(8).max(72), // bcrypt обрабатывает максимум 72 байта
   locale: z.enum(['RU', 'EN', 'KK']).optional(),
 });
 
 const loginSchema = z.object({
-  email: z.string().email(),
+  email: emailField,
   password: z.string().min(1),
 });
 
 const refreshSchema = z.object({ refreshToken: z.string().min(1) });
 
-const forgotSchema = z.object({ email: z.string().email() });
+const forgotSchema = z.object({ email: emailField });
 
 const resetSchema = z.object({
-  email: z.string().email(),
+  email: emailField,
   code: z.string().regex(/^\d{6}$/),
   newPassword: z.string().min(8).max(72),
 });
@@ -79,12 +83,18 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     if (!parsed.success) {
       return reply.code(400).send({ error: 'ValidationError' });
     }
+    // Ротация одним запросом: кто удалил строку — тот и получает новую пару.
+    // Раздельные findUnique + delete допускали гонку двух вкладок, и вторая падала
+    // с ошибкой Prisma, а клиент трактовал это как «сессия недействительна».
     const stored = await app.prisma.refreshToken.findUnique({ where: { token: parsed.data.refreshToken } });
-    if (!stored || stored.expiresAt < new Date()) {
-      if (stored) await app.prisma.refreshToken.delete({ where: { id: stored.id } }).catch(() => {});
+    const claimed =
+      stored && stored.expiresAt >= new Date()
+        ? await app.prisma.refreshToken.deleteMany({ where: { id: stored.id } })
+        : { count: 0 };
+    if (!stored || claimed.count === 0) {
+      if (stored) await app.prisma.refreshToken.deleteMany({ where: { id: stored.id } });
       return reply.code(401).send({ error: 'InvalidRefreshToken', message: 'Refresh-токен недействителен' });
     }
-    await app.prisma.refreshToken.delete({ where: { id: stored.id } }); // ротация: старый отзывается
     const user = await app.prisma.user.findUnique({ where: { id: stored.userId } });
     if (!user) {
       return reply.code(401).send({ error: 'InvalidRefreshToken' });
@@ -122,6 +132,12 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         await sendPasswordResetEmail(user.email, code);
       } catch (err) {
         req.log.error({ err }, 'не удалось отправить письмо восстановления');
+        // Молчаливый {ok:true} здесь означал бы «проверьте почту» при письме,
+        // которое не придёт никогда. Честная ошибка полезнее сокрытия факта регистрации.
+        return reply.code(503).send({
+          error: 'MailUnavailable',
+          message: 'Не получилось отправить письмо. Попробуйте позже.',
+        });
       }
     }
     return reply.send({ ok: true });
@@ -149,7 +165,8 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       });
       return invalid();
     }
-    // Код верен: меняем пароль, код сжигаем, все сессии отзываем
+    // Код верен: меняем пароль, код сжигаем, refresh-токены отзываем.
+    // Уже выданные access-токены доживают свой час — отзыв потребовал бы версии токена в JWT.
     await app.prisma.$transaction([
       app.prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(newPassword) } }),
       app.prisma.passwordReset.delete({ where: { id: reset.id } }),

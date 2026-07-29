@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { streamCompletion, type ChatTurn } from '../lib/ai.js';
+import { streamCompletion, AiUnavailableError, type ChatTurn } from '../lib/ai.js';
 import { buildSystemPrompt } from '../lib/prompt.js';
 import { chooseModel, creditCost, type RequestKind } from '../lib/tiers.js';
-import { debitCredits, getSubscription } from '../lib/credits.js';
+import { debitCredits, getSubscription, availableCredits } from '../lib/credits.js';
 import { searchJobs, type JobPosting } from '../lib/jobsProvider.js';
 
 const messageSchema = z.object({
@@ -13,12 +13,31 @@ const messageSchema = z.object({
 });
 
 const HISTORY_LIMIT = 50; // последних сообщений в контексте (раздел 2.3.3 PRD)
+// Потолок контекста в символах (~8000 токенов): 50 длинных сообщений иначе
+// разгоняют стоимость одного запроса в десятки раз и упираются в лимит модели.
+const HISTORY_CHAR_BUDGET = 24_000;
+
+// Собирает историю с конца, пока влезает в бюджет, и отрезает ведущие ответы
+// ассистента: Anthropic API требует, чтобы диалог начинался с сообщения пользователя.
+function buildHistory(messages: { role: string; content: string }[]): ChatTurn[] {
+  const turns: ChatTurn[] = [];
+  let budget = HISTORY_CHAR_BUDGET;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (m.role !== 'USER' && m.role !== 'ASSISTANT') continue;
+    if (m.content.length > budget) break;
+    budget -= m.content.length;
+    turns.unshift({ role: m.role === 'USER' ? 'user' : 'assistant', content: m.content });
+  }
+  while (turns.length > 0 && turns[0].role === 'assistant') turns.shift();
+  return turns;
+}
 
 export async function chatRoutes(app: FastifyInstance): Promise<void> {
   // ── Баланс кредитов и тариф ───────────────────────────────
   app.get('/credits', { preHandler: [app.authenticate] }, async (req) => {
     const sub = await getSubscription(app.prisma, req.user.sub);
-    return { tier: sub.tier, credits: sub.credits, periodResetAt: sub.periodResetAt };
+    return { tier: sub.tier, credits: availableCredits(sub), periodResetAt: sub.periodResetAt };
   });
 
   // ── Список тредов ─────────────────────────────────────────
@@ -54,10 +73,10 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     const model = chooseModel(kind as RequestKind, sub.tier);
 
     // Проверка кредитов до запроса — без SSE, обычный 402.
-    if (sub.credits < cost) {
+    if (availableCredits(sub) < cost) {
       return reply.code(402).send({
         error: 'InsufficientCredits',
-        remaining: sub.credits,
+        remaining: availableCredits(sub),
         required: cost,
         message: 'Недостаточно кредитов. Обновите тариф для продолжения.',
       });
@@ -81,10 +100,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       orderBy: { createdAt: 'desc' },
       take: HISTORY_LIMIT,
     });
-    const history: ChatTurn[] = recent
-      .reverse()
-      .filter((m) => m.role === 'USER' || m.role === 'ASSISTANT')
-      .map((m) => ({ role: m.role === 'USER' ? 'user' : 'assistant', content: m.content }));
+    const history = buildHistory(recent.reverse());
     const turns: ChatTurn[] = [...history, { role: 'user', content }];
 
     const profile = await app.prisma.profile.findUnique({ where: { userId } });
@@ -122,12 +138,25 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     const send = (data: unknown) => raw.write(`data: ${JSON.stringify(data)}\n\n`);
     send({ type: 'meta', threadId, model, kind, cost });
 
+    // Ушёл пользователь — прекращаем генерацию: иначе токены продолжают тратиться
+    // на ответ, который никто не получит.
+    const abort = new AbortController();
+    let done = false;
+    raw.on('close', () => {
+      if (!done) abort.abort();
+    });
+
+    let text = '';
     try {
       const result = await streamCompletion({
         model,
         system,
         messages: turns,
-        onText: (delta) => send({ type: 'delta', text: delta }),
+        signal: abort.signal,
+        onText: (delta) => {
+          text += delta;
+          send({ type: 'delta', text: delta });
+        },
       });
 
       const saved = await app.prisma.chatMessage.create({
@@ -135,11 +164,29 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       });
       const remaining = await debitCredits(app.prisma, userId, cost);
 
-      send({ type: 'done', messageId: saved.id, creditsSpent: cost, creditsRemaining: remaining });
+      send({
+        type: 'done',
+        messageId: saved.id,
+        creditsSpent: cost,
+        creditsRemaining: remaining,
+        truncated: result.truncated,
+      });
     } catch (err) {
       app.log.error(err);
-      send({ type: 'error', message: 'Ошибка генерации ответа' });
+      // Ответ оборвался на полуслове — сохраняем то, что пользователь уже увидел,
+      // и списываем: эти токены Anthropic уже посчитал. Без единого символа — не списываем.
+      if (text.length > 0) {
+        await app.prisma.chatMessage
+          .create({ data: { threadId, role: 'ASSISTANT', content: text, model, creditsCost: cost } })
+          .catch(() => undefined);
+        await debitCredits(app.prisma, userId, cost).catch(() => undefined);
+      }
+      send({
+        type: 'error',
+        message: err instanceof AiUnavailableError ? 'ИИ временно недоступен' : 'Ошибка генерации ответа',
+      });
     } finally {
+      done = true;
       raw.end();
     }
   });

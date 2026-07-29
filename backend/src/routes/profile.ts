@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { streamCompletion } from '../lib/ai.js';
+import { streamCompletion, AiUnavailableError } from '../lib/ai.js';
 import { chooseModel, creditCost } from '../lib/tiers.js';
-import { debitCredits, getSubscription } from '../lib/credits.js';
+import { debitCredits, getSubscription, availableCredits } from '../lib/credits.js';
 
 const isoDate = z.string().datetime().or(z.string().date()).nullable().optional();
 
@@ -89,16 +89,29 @@ familyStatus ("SINGLE"|"COUPLE"|"FAMILY_WITH_KIDS"); childrenCount (целое);
     const userId = req.user.sub;
     const sub = await getSubscription(app.prisma, userId);
     const cost = creditCost('simple');
-    if (sub.credits < cost) {
-      return reply.code(402).send({ error: 'InsufficientCredits', remaining: sub.credits, required: cost });
+    if (availableCredits(sub) < cost) {
+      return reply.code(402).send({ error: 'InsufficientCredits', remaining: availableCredits(sub), required: cost });
     }
 
-    const result = await streamCompletion({
-      model: chooseModel('simple', sub.tier),
-      system: AI_FILL_SYSTEM,
-      messages: [{ role: 'user', content: parsed.data.text }],
-      onText: () => {},
-    });
+    let result;
+    try {
+      result = await streamCompletion({
+        model: chooseModel('simple', sub.tier),
+        system: AI_FILL_SYSTEM,
+        messages: [{ role: 'user', content: parsed.data.text }],
+        onText: () => {},
+      });
+    } catch (err) {
+      app.log.error(err);
+      return reply.code(err instanceof AiUnavailableError ? 503 : 502).send({
+        error: 'AiFailed',
+        message: 'Джобик сейчас не отвечает. Попробуйте ещё раз через минуту.',
+      });
+    }
+
+    // Модель отработала — токены оплачены, поэтому списываем независимо от того,
+    // получилось ли разобрать ответ. Иначе неудачный разбор давал бы бесплатные вызовы.
+    const remaining = await debitCredits(app.prisma, userId, cost);
 
     // Достаём JSON-объект из ответа и прогоняем через тот же profileSchema.
     let fields: Record<string, unknown> = {};
@@ -111,16 +124,20 @@ familyStatus ("SINGLE"|"COUPLE"|"FAMILY_WITH_KIDS"); childrenCount (целое);
       /* мусор от модели — обработаем ниже */
     }
     const validated = profileSchema.safeParse(fields);
-    if (!validated.success || Object.keys(validated.data).length === 0) {
+    // null от модели означает «не нашёл в рассказе», а не «сотри заполненное».
+    const filled = Object.fromEntries(
+      Object.entries(validated.success ? validated.data : {}).filter(([, v]) => v !== null && v !== undefined),
+    );
+    if (!validated.success || Object.keys(filled).length === 0) {
       return reply.code(422).send({
         error: 'ExtractionFailed',
         message: 'Не получилось разобрать рассказ. Попробуйте иначе: кто вы по профессии, сколько лет опыта, куда хотите переехать.',
+        creditsRemaining: remaining,
       });
     }
 
-    const data = coerceDates({ ...validated.data });
+    const data = coerceDates({ ...filled });
     const profile = await app.prisma.profile.upsert({ where: { userId }, create: { userId, ...data }, update: data });
-    const remaining = await debitCredits(app.prisma, userId, cost);
-    return { profile, filledFields: Object.keys(validated.data), creditsRemaining: remaining };
+    return { profile, filledFields: Object.keys(filled), creditsRemaining: remaining };
   });
 }

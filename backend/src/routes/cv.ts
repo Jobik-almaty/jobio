@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { streamCompletion } from '../lib/ai.js';
+import { streamCompletion, AiUnavailableError } from '../lib/ai.js';
 import { chooseModel, creditCost } from '../lib/tiers.js';
-import { debitCredits, getSubscription } from '../lib/credits.js';
+import { debitCredits, getSubscription, availableCredits, InsufficientCreditsError } from '../lib/credits.js';
 import { findCountry } from '../lib/countries.js';
 import { hasActivePackage } from '../lib/packages.js';
 
@@ -46,8 +46,8 @@ export async function cvRoutes(app: FastifyInstance): Promise<void> {
     const userId = req.user.sub;
     const sub = await getSubscription(app.prisma, userId);
     const cost = creditCost('cv');
-    if (sub.credits < cost) {
-      return reply.code(402).send({ error: 'InsufficientCredits', remaining: sub.credits, required: cost });
+    if (availableCredits(sub) < cost) {
+      return reply.code(402).send({ error: 'InsufficientCredits', remaining: availableCredits(sub), required: cost });
     }
 
     const profile = await app.prisma.profile.findUnique({ where: { userId } });
@@ -67,11 +67,29 @@ export async function cvRoutes(app: FastifyInstance): Promise<void> {
 Разметка: <h1> для ФИО кандидата, <h2> для названий секций, <p> для абзацев, <ul><li> для списков, <strong> для подчёркивания. ${LANGUAGES[parsed.data.language]}`;
     const userMsg = `Данные кандидата (JSON):\n${JSON.stringify(profile, null, 2)}`;
 
-    const result = await streamCompletion({ model, system, messages: [{ role: 'user', content: userMsg }], onText: () => {} });
-    // Подстраховка: убираем возможные ```html … ``` ограждения вокруг ответа модели.
-    const html = result.text.replace(/^\s*```(?:html)?\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-    const remaining = await debitCredits(app.prisma, userId, cost);
+    try {
+      // Резюме — длинный документ, ему нужен потолок выше чатового.
+      const result = await streamCompletion({
+        model,
+        system,
+        messages: [{ role: 'user', content: userMsg }],
+        onText: () => {},
+        maxTokens: 4096,
+      });
+      // Подстраховка: убираем возможные ```html … ``` ограждения вокруг ответа модели.
+      const html = result.text.replace(/^\s*```(?:html)?\s*/i, '').replace(/\s*```\s*$/i, '').trim();
+      const remaining = await debitCredits(app.prisma, userId, cost);
 
-    return { cv: html, design: pickCvDesign(parsed.data.standard), standard: parsed.data.standard, language: parsed.data.language, model, creditsSpent: cost, creditsRemaining: remaining };
+      return { cv: html, design: pickCvDesign(parsed.data.standard), standard: parsed.data.standard, language: parsed.data.language, model, creditsSpent: cost, creditsRemaining: remaining, truncated: result.truncated };
+    } catch (err) {
+      if (err instanceof InsufficientCreditsError) {
+        return reply.code(402).send({ error: 'InsufficientCredits', remaining: err.remaining, required: err.required });
+      }
+      app.log.error(err);
+      return reply.code(err instanceof AiUnavailableError ? 503 : 502).send({
+        error: 'AiFailed',
+        message: 'Не получилось сгенерировать резюме. Попробуйте ещё раз через минуту.',
+      });
+    }
   });
 }

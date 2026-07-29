@@ -1,12 +1,16 @@
 // Отправка транзакционных писем через Resend (https://resend.com, HTTP API без SDK).
 // Без RESEND_API_KEY письма не уходят: код пишется в лог (dev) и в devOutbox (тесты).
-import { config } from '../config.js';
+import { config, isProd } from '../config.js';
 
 /** Последнее письмо на адрес (только без реального ключа) — для тестов и dev. */
 export const devOutbox = new Map<string, string>();
 
 export async function sendPasswordResetEmail(to: string, code: string): Promise<void> {
   if (!config.resendApiKey) {
+    // В проде это не «тихий dev-режим», а сломанное восстановление пароля: письмо
+    // не уйдёт никогда. Падаем, чтобы роут ответил честной ошибкой, и НЕ пишем код
+    // в лог — пара «email + действующий код» в логах равносильна отданному аккаунту.
+    if (isProd) throw new Error('RESEND_API_KEY не задан — отправка писем недоступна');
     devOutbox.set(to, code);
     console.log(`[mailer] RESEND_API_KEY не задан — код восстановления для ${to}: ${code}`);
     return;
