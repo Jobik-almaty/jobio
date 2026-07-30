@@ -6,7 +6,12 @@ export type CompletionResult = {
   text: string;
   inputTokens: number;
   outputTokens: number;
+  // Кэш-токены тарифицируются отдельно от обычного input, поэтому без них
+  // себестоимость запроса по usage не сходится (сейчас всегда 0 — cache_control не ставим).
+  cacheCreationInputTokens: number;
+  cacheReadInputTokens: number;
   truncated: boolean; // ответ упёрся в max_tokens и оборван на полуслове
+  stubbed: boolean; // ответ от офлайн-заглушки: usage нулевой и не сопоставим с реальным
 };
 
 // Потолок ответа. Чат укладывается в 2048 токенов, CV длиннее — просит больше явно.
@@ -49,7 +54,17 @@ export async function streamCompletion(params: {
     const last = params.messages.at(-1)?.content ?? '';
     const reply = `[Jobio AI · ${params.model}] Ответ-заглушка на: "${last}". Укажите ANTHROPIC_API_KEY для реальных ответов.`;
     for (const ch of reply) params.onText(ch);
-    return { text: reply, inputTokens: 0, outputTokens: reply.length, truncated: false };
+    // Нули, а не длина строки: символы — не токены, и метрика на них несопоставима
+    // с реальным режимом. Признак подделки отдаём явным полем stubbed.
+    return {
+      text: reply,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheCreationInputTokens: 0,
+      cacheReadInputTokens: 0,
+      truncated: false,
+      stubbed: true,
+    };
   }
 
   const stream = getClient().messages.stream(
@@ -75,6 +90,9 @@ export async function streamCompletion(params: {
     text,
     inputTokens: final.usage.input_tokens,
     outputTokens: final.usage.output_tokens,
+    cacheCreationInputTokens: final.usage.cache_creation_input_tokens ?? 0,
+    cacheReadInputTokens: final.usage.cache_read_input_tokens ?? 0,
     truncated: final.stop_reason === 'max_tokens',
+    stubbed: false,
   };
 }

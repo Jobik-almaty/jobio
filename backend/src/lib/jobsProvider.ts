@@ -1,7 +1,8 @@
 // Провайдер вакансий.
 // Приоритет источников:
 //   0) Сид — курируемые вакансии по рынкам, которые не покрывает Adzuna (MV, TR).
-//   1) Adzuna — реальные вакансии по ВСЕМ секторам (~20 стран), если заданы ключи.
+//   1) Adzuna — реальные вакансии по ВСЕМ секторам, если заданы ключи И страна
+//      входит в его 19 рынков; по остальным странам каталога Adzuna не спрашиваем.
 //   2) Remotive — живые IT-ремоут вакансии (без ключа), для категории IT.
 //   3) Мок — детерминированный фолбэк (тесты и при сбое сети), с учётом категории.
 import { config } from '../config.js';
@@ -44,6 +45,12 @@ export const JOB_CATEGORIES: { id: JobCategory; label: string; query: string }[]
 
 export type JobQuery = { query?: string; country?: string; relocation?: boolean; category?: JobCategory };
 
+// Выдача вместе с признаками её качества, чтобы роут мог честно предупредить:
+//   degraded          — живые источники не ответили, показан выдуманный мок;
+//   unsupportedMarket — по запрошенной стране живого странового фида нет вообще
+//                       (ни сида, ни рынка Adzuna) — то, что показано, к ней не привязано.
+export type JobsResult = { jobs: JobPosting[]; degraded: boolean; unsupportedMarket: boolean };
+
 function categoryOf(id?: string): JobCategory {
   return (JOB_CATEGORIES.find((c) => c.id === id)?.id ?? 'it') as JobCategory;
 }
@@ -51,47 +58,103 @@ function categoryOf(id?: string): JobCategory {
 // Кэш результатов на 30 минут: живые источники не дёргаются на каждый запрос,
 // а выдача сама «обновляется» по истечении TTL.
 const CACHE_TTL_MS = 30 * 60 * 1000;
-const cache = new Map<string, { at: number; jobs: JobPosting[] }>();
+// Деградированную выдачу держим не дольше минуты: иначе выдуманные компании
+// (Globex, Initech) полчаса отдаются всем как настоящие вакансии и уходят в избранное.
+const DEGRADED_TTL_MS = 60 * 1000;
+// Ключ кэша строится из пользовательского ввода, поэтому число ключей ограничиваем:
+// без потолка Map растёт по числу разных запросов и не освобождается никогда.
+const CACHE_MAX_KEYS = 300;
+// По той же причине обрезаем сам запрос: ключ должен соответствовать реально
+// выполненному поиску, поэтому режем query до нормализации ключа, а не после.
+const MAX_QUERY_LEN = 100;
+const cache = new Map<string, { at: number; ttl: number; result: JobsResult }>();
 
-// Точка входа роутов.
-export async function searchJobs(q: JobQuery): Promise<JobPosting[]> {
-  const key = JSON.stringify([q.query ?? '', q.country ?? '', q.relocation ?? null, q.category ?? '']);
-  const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.jobs;
-  const jobs = await fetchJobs(q);
-  cache.set(key, { at: Date.now(), jobs });
-  return jobs;
+function normalizeQuery(q: JobQuery): JobQuery {
+  return { ...q, query: q.query?.trim().slice(0, MAX_QUERY_LEN) || undefined };
 }
 
-async function fetchJobs(q: JobQuery): Promise<JobPosting[]> {
+function cacheKey(q: JobQuery): string {
+  // Все источники ищут без учёта регистра, поэтому регистр в ключ не входит.
+  return JSON.stringify([
+    q.query?.toLowerCase() ?? '',
+    q.country?.trim().toUpperCase() ?? '',
+    q.relocation ?? null,
+    q.category ?? '',
+  ]);
+}
+
+function cacheSet(key: string, result: JobsResult): void {
+  const now = Date.now();
+  const ttl = result.degraded ? DEGRADED_TTL_MS : CACHE_TTL_MS;
+  // TTL проверяется только при чтении своего ключа, поэтому протухшее выметаем на записи.
+  for (const [k, v] of cache) if (now - v.at >= v.ttl) cache.delete(k);
+  // Map хранит порядок вставки, а на попадании ключ переставляется в конец —
+  // значит, первый ключ и есть самый давно не использованный (LRU-вытеснение).
+  while (cache.size >= CACHE_MAX_KEYS) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+  cache.set(key, { at: now, ttl, result });
+}
+
+// Точка входа роутов: только вакансии, без признаков качества выдачи.
+export async function searchJobs(q: JobQuery): Promise<JobPosting[]> {
+  return (await searchJobsDetailed(q)).jobs;
+}
+
+// То же самое, но с флагами degraded / unsupportedMarket для UI-предупреждения.
+export async function searchJobsDetailed(q: JobQuery): Promise<JobsResult> {
+  const norm = normalizeQuery(q);
+  const key = cacheKey(norm);
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < hit.ttl) {
+    cache.delete(key);
+    cache.set(key, hit); // освежаем позицию: недавно использованный ключ вытесняется последним
+    return hit.result;
+  }
+  const result = await fetchJobs(norm);
+  cacheSet(key, result);
+  return result;
+}
+
+async function fetchJobs(q: JobQuery): Promise<JobsResult> {
   // 0) Сид-рынки (MV, TR) — у Adzuna их нет, поэтому отдаём курируемые вакансии.
   //    Иначе Adzuna молча подставил бы другую страну (GB) и выдал нерелевантное.
   const seedCountry = resolveSeedCountry(q.country);
-  if (seedCountry) return seedJobs({ ...q, country: seedCountry });
+  if (seedCountry) {
+    return { jobs: seedJobs({ ...q, country: seedCountry }), degraded: false, unsupportedMarket: false };
+  }
 
-  if (process.env.NODE_ENV === 'test') return searchJobsMock(q);
+  // Рынок Adzuna для запрошенной страны; null — страны нет среди его рынков,
+  // и тогда в Adzuna идти нельзя: он вернёт вакансии совсем другой страны.
+  const market = adzunaCountry(q.country);
+  const unsupportedMarket = market === null;
 
-  // 1) Adzuna покрывает все категории — если есть ключи.
-  if (config.adzunaAppId && config.adzunaAppKey) {
+  // В тестах мок — штатный детерминированный источник, а не деградация.
+  if (process.env.NODE_ENV === 'test') return { jobs: searchJobsMock(q), degraded: false, unsupportedMarket };
+
+  // 1) Adzuna покрывает все категории — если есть ключи и страна входит в его рынки.
+  if (market && config.adzunaAppId && config.adzunaAppKey) {
     try {
-      return await searchAdzuna(q);
+      return { jobs: await searchAdzuna(q, market), degraded: false, unsupportedMarket: false };
     } catch (err) {
       console.warn('[jobs] Adzuna недоступен:', (err as Error).message);
     }
   }
 
-  // 2) Без ключей Adzuna живой источник есть только для IT (Remotive).
+  // 2) Без Adzuna живой источник есть только для IT (Remotive) — ремоут, не привязан к стране.
   const cat = categoryOf(q.category);
   if (cat === 'it' || cat === 'freelance') {
     try {
-      return await searchRemotive(q);
+      return { jobs: await searchRemotive(q), degraded: false, unsupportedMarket };
     } catch (err) {
       console.warn('[jobs] Remotive недоступен, отдаю мок:', (err as Error).message);
     }
   }
 
-  // 3) Фолбэк — категорийный мок.
-  return searchJobsMock(q);
+  // 3) Фолбэк — категорийный мок: вакансии выдуманные, поэтому выдача деградированная.
+  return { jobs: searchJobsMock(q), degraded: true, unsupportedMarket };
 }
 
 // ── Adzuna ────────────────────────────────────────────────────
@@ -102,9 +165,17 @@ const CURRENCY: Record<string, string> = {
   at: '€', be: '€', de: '€', es: '€', fr: '€', it: '€', nl: '€', ch: 'CHF ', pl: 'zł ',
 };
 
-function adzunaCountry(country?: string): string {
-  const c = (country ?? '').toLowerCase();
-  return ADZUNA_COUNTRIES.has(c) ? c : 'gb';
+// Рынок Adzuna по коду страны. null — рынка нет (из нашего каталога это MV, TR и SK):
+// раньше сюда возвращалось 'gb', и пользователь получал британские вакансии с полем
+// country: 'GB'. По Мальдивам и Турции выдачу закрывает собственная база (lib/seedJobs.ts).
+// Пустая страна — не подмена: пользователь страну не выбирал (JobsScreen её не шлёт),
+// поэтому ищем на рынке по умолчанию.
+const ADZUNA_DEFAULT_COUNTRY = 'gb';
+
+function adzunaCountry(country?: string): string | null {
+  const c = (country ?? '').trim().toLowerCase();
+  if (!c) return ADZUNA_DEFAULT_COUNTRY;
+  return ADZUNA_COUNTRIES.has(c) ? c : null;
 }
 
 type AdzunaJob = {
@@ -117,10 +188,10 @@ type AdzunaJob = {
   redirect_url: string;
 };
 
-async function searchAdzuna(q: JobQuery): Promise<JobPosting[]> {
+// country — уже проверенный рынок Adzuna (см. adzunaCountry), поэтому подмены здесь нет.
+async function searchAdzuna(q: JobQuery, country: string): Promise<JobPosting[]> {
   const cat = categoryOf(q.category);
   const what = (q.query?.trim() || JOB_CATEGORIES.find((c) => c.id === cat)?.query) ?? '';
-  const country = adzunaCountry(q.country);
   const cur = CURRENCY[country] ?? '';
 
   const params = new URLSearchParams({
@@ -194,12 +265,14 @@ async function searchRemotive(q: JobQuery): Promise<JobPosting[]> {
 
 // ── Мок (офлайн/фолбэк), с учётом категории ──────────────────
 const COMPANIES = ['Globex', 'Initech', 'Umbrella', 'Hooli', 'Stark Industries', 'Wonka Labs', 'Soylent', 'Vehement'];
+// Города только по странам из каталога: мок не должен предлагать направления,
+// по которым сервис не ведёт клиента.
 const CITIES: Record<string, string[]> = {
+  MV: ['Malé', 'Kaafu Atoll', 'Addu City'],
+  TR: ['Istanbul', 'Antalya', 'Ankara'],
   DE: ['Berlin', 'Munich', 'Hamburg'],
-  PT: ['Lisbon', 'Porto'],
-  AE: ['Dubai', 'Abu Dhabi'],
-  NL: ['Amsterdam', 'Rotterdam'],
-  US: ['New York', 'Austin', 'Seattle'],
+  PL: ['Warsaw', 'Krakow', 'Wroclaw'],
+  SK: ['Bratislava', 'Košice'],
 };
 
 // Реалистичные базовые позиции и зарплаты (USD/мес) по категориям.

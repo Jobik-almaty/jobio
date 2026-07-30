@@ -3,8 +3,9 @@ import type { User } from '@prisma/client';
 import { z } from 'zod';
 import { randomInt } from 'node:crypto';
 import { hashPassword, verifyPassword } from '../lib/password.js';
-import { issueTokens } from '../lib/tokens.js';
+import { issueTokens, hashToken, usedTokenMarker, cleanupUsedTokens } from '../lib/tokens.js';
 import { sendPasswordResetEmail } from '../lib/mailer.js';
+import { CONSENT_VERSION } from '../lib/legalDocs.js';
 
 // Email нормализуем на входе: иначе «Ivan@mail.ru» и «ivan@mail.ru» создают
 // два аккаунта, а вход под другим регистром выглядит как «неверный пароль».
@@ -14,6 +15,14 @@ const registerSchema = z.object({
   email: emailField,
   password: z.string().min(8).max(72), // bcrypt обрабатывает максимум 72 байта
   locale: z.enum(['RU', 'EN', 'KK']).optional(),
+  // literal(true), а не boolean: отсутствие поля или false должны давать 400.
+  // Аккаунт без согласия — это обработка персональных данных без основания (ст. 8
+  // закона РК № 94-V), то есть регистрация без согласия юридически невозможна.
+  acceptPersonalData: z.literal(true),
+  // Отдельное согласие по ст. 16: текст профиля и переписки уходит в Anthropic (США),
+  // а база — в ЕС. Общим согласием трансграничная передача не покрывается, поэтому
+  // и галочка отдельная, и запись в Consent отдельная.
+  acceptCrossBorder: z.literal(true),
 });
 
 const loginSchema = z.object({
@@ -56,8 +65,22 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const passwordHash = await hashPassword(password);
+    // Согласия создаются вложенным create — Prisma выполняет это одной транзакцией
+    // с пользователем. Отдельными запросами можно было бы получить аккаунт без
+    // записанного согласия, если второй запрос упадёт: юридически недопустимо.
+    const consentEvidence = { ip: req.ip, userAgent: req.headers['user-agent'] ?? null };
     const user = await app.prisma.user.create({
-      data: { email, passwordHash, locale: locale ?? 'RU' },
+      data: {
+        email,
+        passwordHash,
+        locale: locale ?? 'RU',
+        consents: {
+          create: [
+            { kind: 'PERSONAL_DATA', documentVersion: CONSENT_VERSION.PERSONAL_DATA, ...consentEvidence },
+            { kind: 'CROSS_BORDER', documentVersion: CONSENT_VERSION.CROSS_BORDER, ...consentEvidence },
+          ],
+        },
+      },
     });
     const tokens = await issueTokens(app, user.id, user.role);
     return reply.code(201).send({ user: publicUser(user), ...tokens });
@@ -83,18 +106,47 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     if (!parsed.success) {
       return reply.code(400).send({ error: 'ValidationError' });
     }
-    // Ротация одним запросом: кто удалил строку — тот и получает новую пару.
-    // Раздельные findUnique + delete допускали гонку двух вкладок, и вторая падала
-    // с ошибкой Prisma, а клиент трактовал это как «сессия недействительна».
-    const stored = await app.prisma.refreshToken.findUnique({ where: { token: parsed.data.refreshToken } });
+    // Ищем и сверяем по хэшу — сырой токен в БД больше не хранится (см. tokens.ts).
+    const hash = hashToken(parsed.data.refreshToken);
+    const stored = await app.prisma.refreshToken.findUnique({ where: { token: hash } });
+    // Ротация одним запросом: кто первым переставил token на used-маркер — тот и
+    // получает новую пару. Раздельные findUnique + update допускали гонку двух
+    // вкладок, и вторая падала с ошибкой Prisma, а клиент трактовал это как
+    // «сессия недействительна». Строку не удаляем, а помечаем used-маркером —
+    // это даёт возможность обнаружить повторное предъявление ниже.
     const claimed =
       stored && stored.expiresAt >= new Date()
-        ? await app.prisma.refreshToken.deleteMany({ where: { id: stored.id } })
+        ? await app.prisma.refreshToken.updateMany({
+            where: { id: stored.id, token: hash },
+            data: { token: usedTokenMarker(hash) },
+          })
         : { count: 0 };
     if (!stored || claimed.count === 0) {
-      if (stored) await app.prisma.refreshToken.deleteMany({ where: { id: stored.id } });
+      if (stored) {
+        // Найден, но истёк по TTL — это не кража, а обычная просрочка, чистим как раньше.
+        await app.prisma.refreshToken.deleteMany({ where: { id: stored.id } });
+      } else {
+        // Активной записи нет — проверяем, не помечен ли этот же токен как уже
+        // использованный при ротации. Совпадение значит, что кто-то предъявил токен,
+        // который уже был обменян на новый: либо токен утёк и им воспользовались
+        // дважды, либо это гонка клиента. В обоих случаях безопаснее отозвать все
+        // сессии пользователя и потребовать полный перелогин, чем тихо вернуть 401.
+        const reused = await app.prisma.refreshToken.findUnique({
+          where: { token: usedTokenMarker(hash) },
+        });
+        if (reused) {
+          await app.prisma.refreshToken.deleteMany({ where: { userId: reused.userId } });
+          req.log.warn(
+            { userId: reused.userId },
+            'обнаружено повторное использование ротированного refresh-токена — все сессии отозваны',
+          );
+        }
+      }
       return reply.code(401).send({ error: 'InvalidRefreshToken', message: 'Refresh-токен недействителен' });
     }
+    // Оппортунистическая чистка старых used-маркеров: без неё таблица росла бы
+    // бесконечно, ведь ротация теперь не удаляет строку, а помечает её.
+    await cleanupUsedTokens(app);
     const user = await app.prisma.user.findUnique({ where: { id: stored.userId } });
     if (!user) {
       return reply.code(401).send({ error: 'InvalidRefreshToken' });
@@ -107,7 +159,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   app.post('/auth/logout', async (req, reply) => {
     const parsed = refreshSchema.safeParse(req.body);
     if (parsed.success) {
-      await app.prisma.refreshToken.deleteMany({ where: { token: parsed.data.refreshToken } });
+      await app.prisma.refreshToken.deleteMany({ where: { token: hashToken(parsed.data.refreshToken) } });
     }
     return reply.code(204).send();
   });

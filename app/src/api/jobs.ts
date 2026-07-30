@@ -26,7 +26,7 @@ export const searchJobs = (token: string, q: { query?: string; country?: string;
   if (q.country) params.set('country', q.country);
   if (q.relocation) params.set('relocation', 'true');
   if (q.category) params.set('category', q.category);
-  return api<{ jobs: Job[] }>(`/jobs?${params.toString()}`, { token });
+  return api<{ jobs: Job[]; degraded: boolean; unsupportedMarket: boolean }>(`/jobs?${params.toString()}`, { token });
 };
 
 export const getSavedJobs = (token: string) => api<{ saved: SavedJob[] }>('/jobs/saved', { token });

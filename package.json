@@ -4,5 +4,15 @@
   "description": "Jobio — монорепо: app (Expo) + backend (Fastify). Файл нужен, чтобы Nixpacks/Railway распознал Node-проект; сборка описана в railway.json.",
   "engines": {
     "node": ">=22"
+  },
+  "scripts": {
+    "verify": "bash scripts/verify.sh",
+    "verify:full": "bash scripts/verify.sh --full",
+    "test": "cd backend && CHECKPOINT_DISABLE=1 npm run test:all",
+    "dev:api": "cd backend && npm run dev",
+    "dev:web": "cd app && npx expo start --web",
+    "build:web": "bash scripts/build-web.sh",
+    "deploy:web": "cd app && npx vercel deploy --prod --yes",
+    "set-role": "cd backend && npm run set-role --"
   }
 }

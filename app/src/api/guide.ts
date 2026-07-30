@@ -13,29 +13,44 @@ export type Country = {
   clicks: number;
 };
 
-export type VisaInfo = {
-  country: string | null;
-  recommendations: { type: string; note: string }[];
-  checklist: string[];
-  firstStep: string | null;
-};
-
-export type VisaTask = { id: string; visaType: string; label: string; status: 'TODO' | 'IN_PROGRESS' | 'DONE' };
-
 export const getCountries = (token: string) => api<{ countries: Country[] }>('/countries', { token });
 export const getCountry = (token: string, code: string) => api<{ country: Country }>(`/countries/${code}`, { token });
 export const clickCountry = (token: string, code: string) =>
   api<{ code: string; clicks: number }>(`/countries/${code}/click`, { method: 'POST', token });
 
-// Виза по выбранной стране (если не передать — по targetCountry из профиля).
-export const getVisa = (token: string, country?: string) =>
-  api<VisaInfo>(country ? `/visa?country=${encodeURIComponent(country)}` : '/visa', { token });
-export const getVisaTasks = (token: string) => api<{ tasks: VisaTask[] }>('/visa/tasks', { token });
-export const createVisaTasks = (token: string, visaType: string, labels: string[]) =>
-  api<{ tasks: VisaTask[] }>('/visa/tasks', { method: 'POST', token, body: { visaType, labels } });
-export const updateVisaTask = (token: string, id: string, status: VisaTask['status']) =>
-  api<{ ok: boolean }>(`/visa/tasks/${id}`, { method: 'PATCH', token, body: { status } });
+// Путь клиента: этапы трудоустройства по стране и отметки пользователя.
+export type StageStatus = 'TODO' | 'IN_PROGRESS' | 'DONE';
 
-// Заявка на полное визовое сопровождение — с пользователем свяжется специалист.
-export const createVisaLead = (token: string, body: { contact: string; country?: string; note?: string }) =>
-  api<{ ok: boolean; leadId: string }>('/visa/lead', { method: 'POST', token, body });
+export type JourneyCountry = {
+  code: string;
+  name: string;
+  flag: string;
+  title: string | null;
+  stagesTotal: number;
+  stagesDone: number;
+  available: boolean;
+};
+
+export type JourneyStage = {
+  key: string;
+  title: string;
+  summary: string;
+  youDo: string[];
+  weDo: string[];
+  note?: string;
+  status: StageStatus;
+};
+
+// available: false — страна в каталоге есть, но путь по ней ещё готовится.
+export type JourneyDetail = {
+  country: { code: string; name: string; flag: string };
+  available: boolean;
+  title?: string;
+  intro?: string;
+  stages: JourneyStage[];
+};
+
+export const getJourneys = (token: string) => api<{ countries: JourneyCountry[] }>('/journey', { token });
+export const getJourney = (token: string, code: string) => api<JourneyDetail>(`/journey/${code}`, { token });
+export const setJourneyStage = (token: string, code: string, stage: string, status: StageStatus) =>
+  api<{ ok: boolean }>(`/journey/${code}/${stage}`, { method: 'PATCH', token, body: { status } });

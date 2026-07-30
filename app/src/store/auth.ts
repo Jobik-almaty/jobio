@@ -27,7 +27,7 @@ type AuthState = {
   accessToken: string | null;
   onboarded: boolean;
   bootstrap: () => Promise<void>;
-  signUp: (email: string, password: string, locale?: Locale) => Promise<void>;
+  signUp: (email: string, password: string, consents: authApi.Consents, locale?: Locale) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   resetPassword: (email: string, code: string, newPassword: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -76,8 +76,8 @@ export const useAuth = create<AuthState>((set) => ({
     }
   },
 
-  signUp: async (email, password, locale) => {
-    const res = await authApi.register(email, password, locale);
+  signUp: async (email, password, consents, locale) => {
+    const res = await authApi.register(email, password, consents, locale);
     await saveTokens(res.accessToken, res.refreshToken);
     set({ status: 'signedIn', user: res.user, accessToken: res.accessToken });
   },

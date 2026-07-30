@@ -17,8 +17,15 @@ export type AuthResponse = {
   refreshToken: string;
 };
 
-export function register(email: string, password: string, locale?: Locale) {
-  return api<AuthResponse>('/auth/register', { method: 'POST', body: { email, password, locale } });
+// Согласия обязательны и проверяются сервером (400 без них): регистрация без
+// явного согласия на обработку данных юридически невозможна.
+export type Consents = { acceptPersonalData: boolean; acceptCrossBorder: boolean };
+
+export function register(email: string, password: string, consents: Consents, locale?: Locale) {
+  return api<AuthResponse>('/auth/register', {
+    method: 'POST',
+    body: { email, password, locale, ...consents },
+  });
 }
 
 export function login(email: string, password: string) {

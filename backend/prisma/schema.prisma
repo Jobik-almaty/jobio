@@ -33,6 +33,7 @@ model User {
   chatThreads  ChatThread[]
   savedJobs    SavedJob[]
   visaTasks    VisaTask[]
+  journey      JourneyProgress[]
   posts        CommunityPost[]
   refreshTokens RefreshToken[]
   channelsOwned   Channel[]        @relation("ChannelOwner")
@@ -42,6 +43,30 @@ model User {
   visaLeads       VisaLead[]
   passwordReset   PasswordReset?
   messageReports  MessageReport[]
+  consents        Consent[]
+}
+
+// ─────────────────────────────────────────────
+// Согласия на обработку персональных данных (закон РК № 94-V)
+// ─────────────────────────────────────────────
+
+// Юридически значимый след согласия. ip/userAgent и версию документа храним потому,
+// что при споре нужно доказать, КТО и НА ЧТО именно согласился: без версии не показать,
+// какой текст человек видел в момент галочки.
+model Consent {
+  id              String      @id @default(cuid())
+  userId          String
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind            ConsentKind
+  documentVersion String      // версия документа, на которую согласился
+  acceptedAt      DateTime    @default(now())
+  // Отзыв согласия — сам по себе юридический факт, терять его нельзя. Поэтому строку
+  // не удаляем, а помечаем датой отзыва. null = согласие действует.
+  revokedAt       DateTime?
+  ip              String?     // доказательство факта согласия
+  userAgent       String?
+
+  @@index([userId])
 }
 
 // ─────────────────────────────────────────────
@@ -239,6 +264,28 @@ model VisaTask {
 }
 
 // ─────────────────────────────────────────────
+// Путь клиента по стране (этапы трудоустройства)
+// ─────────────────────────────────────────────
+
+// Отметка пользователя по одному этапу пути. Сами этапы — в коде (lib/journey.ts),
+// в базе лежит только прогресс: тексты этапов правятся релизом, а не миграцией.
+// Пара (страна, этап) уникальна на пользователя — иначе повторный PATCH плодил бы
+// дубли и «пройдено» зависело бы от того, какую строку прочитали первой.
+model JourneyProgress {
+  id        String     @id @default(cuid())
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  country   String     // ISO-2 код страны, как в lib/countries.ts
+  stage     String     // ключ этапа из lib/journey.ts
+  status    TaskStatus @default(TODO)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@unique([userId, country, stage])
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────────
 // Сообщество — истории переезда (Фаза 1)
 // ─────────────────────────────────────────────
 
@@ -432,4 +479,9 @@ enum MessageRole {
   USER
   ASSISTANT
   SYSTEM
+}
+
+enum ConsentKind {
+  PERSONAL_DATA // общее согласие на сбор и обработку (ст. 8)
+  CROSS_BORDER  // отдельное согласие на передачу за границу (ст. 16)
 }

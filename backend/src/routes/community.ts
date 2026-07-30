@@ -114,27 +114,93 @@ export async function communityRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(204).send();
   });
 
-  // Сообщения канала.
+  // Сообщения канала: последняя страница + курсор в прошлое (?before=<id>).
+  // Раньше бралось 200 сообщений при сортировке по возрастанию, то есть 200 самых
+  // СТАРЫХ: после двухсотого сообщения канал переставал показывать новые вообще.
+  const MESSAGES_PAGE = 50;
   app.get('/community/channels/:id/messages', { preHandler: [app.authenticate] }, async (req, reply) => {
     const { id } = req.params as { id: string };
+    const { before } = req.query as { before?: string };
     const channel = await app.prisma.channel.findUnique({ where: { id } });
     if (!channel) return reply.code(404).send({ error: 'NotFound' });
-    const messages = await app.prisma.channelMessage.findMany({
-      where: { channelId: id, hidden: false },
-      orderBy: { createdAt: 'asc' },
-      take: 200,
-      include: { user: { select: { profile: { select: { firstName: true } } } } },
+
+    // Курсор — id сообщения, от которого листаем вглубь истории. Сравниваем по паре
+    // (createdAt, id): createdAt не уникален, и при совпадении до миллисекунды
+    // сообщения проваливались бы между страницами или дублировались.
+    let anchor: { id: string; createdAt: Date } | null = null;
+    if (before) {
+      anchor = await app.prisma.channelMessage.findFirst({
+        where: { id: before, channelId: id },
+        select: { id: true, createdAt: true },
+      });
+      if (!anchor) return reply.code(400).send({ error: 'BadCursor', message: 'Сообщение-курсор не найдено' });
+    }
+
+    // imageData не выбираем даже из БД: это data-URI до 5 МБ на сообщение, а список
+    // опрашивается клиентом раз в 5 секунд. Содержимое — отдельным роутом ниже.
+    const page = await app.prisma.channelMessage.findMany({
+      where: {
+        channelId: id,
+        hidden: false,
+        ...(anchor
+          ? {
+              OR: [
+                { createdAt: { lt: anchor.createdAt } },
+                { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: MESSAGES_PAGE + 1, // +1 — дешёвый признак того, что история глубже
+      select: {
+        id: true,
+        body: true,
+        createdAt: true,
+        userId: true,
+        user: { select: { profile: { select: { firstName: true } } } },
+      },
     });
+    const hasMore = page.length > MESSAGES_PAGE;
+    const ordered = (hasMore ? page.slice(0, MESSAGES_PAGE) : page).reverse(); // от старых к новым — так рисует клиент
+
+    // Флаг «есть картинка» считаем отдельным запросом: выбрать imageData ради одного
+    // «есть/нет» значило бы тянуть из Postgres ровно те мегабайты, ради которых
+    // картинки из списка и убраны.
+    const withImage = ordered.length
+      ? await app.prisma.channelMessage.findMany({
+          where: { id: { in: ordered.map((m) => m.id) }, imageData: { not: null } },
+          select: { id: true },
+        })
+      : [];
+    const imageIds = new Set(withImage.map((m) => m.id));
+
     return {
-      messages: messages.map((m) => ({
+      messages: ordered.map((m) => ({
         id: m.id,
         body: m.body,
-        imageData: m.imageData,
+        hasImage: imageIds.has(m.id),
         createdAt: m.createdAt,
         author: m.user.profile?.firstName ?? 'Аноним',
         mine: m.userId === req.user.sub,
       })),
+      hasMore,
+      nextBefore: hasMore ? (ordered[0]?.id ?? null) : null, // передать в ?before для следующей страницы вверх
     };
+  });
+
+  // Содержимое картинки — только когда её реально показывают.
+  app.get('/community/messages/:id/image', { preHandler: [app.authenticate] }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const message = await app.prisma.channelMessage.findUnique({
+      where: { id },
+      select: { imageData: true, hidden: true },
+    });
+    if (!message || message.hidden || !message.imageData) return reply.code(404).send({ error: 'NotFound' });
+    // Картинка сообщения неизменна, поэтому клиенту можно её кэшировать. Не год:
+    // скрытое модерацией сообщение иначе продолжало бы показываться из кэша.
+    reply.header('Cache-Control', 'private, max-age=86400, immutable');
+    return { imageData: message.imageData };
   });
 
   // Написать в канал (только участник). Текст и/или фото (data-URI ≤ 5 МБ).
@@ -157,10 +223,13 @@ export async function communityRoutes(app: FastifyInstance): Promise<void> {
       where: { channelId_userId: { channelId: id, userId: req.user.sub } },
     });
     if (!member) return reply.code(403).send({ error: 'NotMember', message: 'Вступите в канал, чтобы писать' });
+    // Ответ без imageData: возвращать отправителю те же 5 МБ, что он только что
+    // загрузил, — чистый холостой трафик, клиенту хватает id и флага.
     const message = await app.prisma.channelMessage.create({
       data: { channelId: id, userId: req.user.sub, body: parsed.data.body.trim(), imageData: parsed.data.imageData },
+      select: { id: true, body: true, createdAt: true },
     });
-    return reply.code(201).send({ message });
+    return reply.code(201).send({ message: { ...message, hasImage: Boolean(parsed.data.imageData) } });
   });
 
   // Пожаловаться на сообщение. После HIDE_AFTER_REPORTS жалоб — автоскрытие.

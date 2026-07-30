@@ -43,7 +43,7 @@ export function PaywallScreen() {
     <Screen>
       <ScrollView contentContainerStyle={{ gap: spacing.md, paddingBottom: 24 }}>
         <Title>Доступ по стране</Title>
-        <Subtitle>Выбери страну и срок. Доступ открывает вакансии, визовое сопровождение, CV под страну и помощь кураторов.</Subtitle>
+        <Subtitle>Выбери страну и срок. Доступ открывает вакансии, путь трудоустройства, CV под страну и помощь кураторов.</Subtitle>
 
         {active.length > 0 && (
           <Card>

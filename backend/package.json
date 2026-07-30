@@ -12,8 +12,10 @@
     "test:auth": "bash scripts/test-auth.sh",
     "test:chat": "bash scripts/test-chat.sh",
     "test:modules": "bash scripts/test-modules.sh",
-    "test:all": "npm run typecheck && npm run test:auth && npm run test:chat && npm run test:modules",
+    "test:admin": "bash scripts/test-admin.sh",
+    "test:all": "npm run typecheck && npm run test:auth && npm run test:chat && npm run test:modules && npm run test:admin",
     "ai:ping": "tsx src/scripts/ai-ping.ts",
+    "set-role": "tsx src/scripts/set-role.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio"

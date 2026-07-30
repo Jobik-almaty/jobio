@@ -4,7 +4,9 @@ import * as ImagePicker from 'expo-image-picker';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../store/auth';
-import { getChannelMessages, postChannelMessage, joinChannel, reportMessage, type ChannelMessage } from '../../api/account';
+import { getChannelMessages, getChannelMessageImage, postChannelMessage, joinChannel, reportMessage, type ChannelMessage } from '../../api/account';
+import { ApiError } from '../../api/client';
+import { humanError } from '../../lib/errors';
 import type { CommunityStackParamList } from '../../navigation/types';
 import { colors, font, radius, spacing } from '../../theme';
 
@@ -18,6 +20,7 @@ export function ChannelScreen({ route, navigation }: Props) {
   const [sending, setSending] = useState(false);
   const [member, setMember] = useState(joined ?? false);
   const [joining, setJoining] = useState(false);
+  const [sendError, setSendError] = useState('');
   const listRef = useRef<FlatList>(null);
 
   useLayoutEffect(() => { navigation.setOptions({ headerTitle: `# ${name}` }); }, [navigation, name]);
@@ -36,13 +39,14 @@ export function ChannelScreen({ route, navigation }: Props) {
   async function join() {
     if (joining) return;
     setJoining(true);
+    setSendError('');
     try {
       await joinChannel(token, id);
       setMember(true);
       qc.invalidateQueries({ queryKey: ['channels'] });
       qc.invalidateQueries({ queryKey: ['channelMessages', id] });
-    } catch {
-      // не вышло вступить — остаёмся с кнопкой, без падения
+    } catch (e) {
+      setSendError(humanError(e));
     } finally {
       setJoining(false);
     }
@@ -53,12 +57,21 @@ export function ChannelScreen({ route, navigation }: Props) {
     if (!body || sending) return;
     setInput('');
     setSending(true);
+    setSendError('');
     try {
       await postChannelMessage(token, id, body);
       qc.invalidateQueries({ queryKey: ['channelMessages', id] });
-    } catch {
+    } catch (e) {
       setInput(body); // вернуть текст, если не отправилось
-      setMember(false); // вероятно, мы не в канале — покажем кнопку «Вступить»
+      // «Не в канале» — это ровно 403 NotMember. Раньше членство сбрасывалось на любой
+      // ошибке, и обрыв связи или слишком длинное сообщение подменяли поле ввода
+      // кнопкой «Вступить», хотя пользователь из канала никуда не выходил.
+      if (e instanceof ApiError && e.status === 403) {
+        setMember(false);
+        setSendError('Вы больше не участник канала. Вступите заново, чтобы писать.');
+      } else {
+        setSendError(humanError(e));
+      }
     } finally {
       setSending(false);
     }
@@ -121,13 +134,14 @@ export function ChannelScreen({ route, navigation }: Props) {
             renderItem={({ item }) => (
               <TouchableOpacity activeOpacity={0.85} onLongPress={() => onLongPress(item)} style={[s.bubble, item.mine ? s.mine : s.theirs]}>
                 {!item.mine && <Text style={s.author}>{item.author}</Text>}
-                {item.imageData ? <Image source={{ uri: item.imageData }} style={s.photo} resizeMode="cover" /> : null}
+                {item.hasImage ? <MessageImage token={token} messageId={item.id} /> : null}
                 {item.body ? <Text style={s.body}>{item.body}</Text> : null}
               </TouchableOpacity>
             )}
             ListEmptyComponent={<Text style={s.empty}>Сообщений пока нет. Начни разговор!</Text>}
           />
         )}
+        {sendError ? <Text style={s.error}>{sendError}</Text> : null}
         {member ? (
           <View style={s.inputBar}>
             <TouchableOpacity style={s.photoBtn} onPress={sendPhoto} disabled={sending}>
@@ -160,6 +174,24 @@ export function ChannelScreen({ route, navigation }: Props) {
   );
 }
 
+// Список сообщений приходит без картинок (это были мегабайты base64 на каждый опрос
+// раз в 5 секунд) — содержимое тянем по одному и держим в кэше, не обновляя.
+function MessageImage({ token, messageId }: { token: string; messageId: string }) {
+  const image = useQuery({
+    queryKey: ['channelMessageImage', messageId],
+    queryFn: () => getChannelMessageImage(token, messageId),
+    staleTime: Infinity,
+  });
+  if (!image.data) {
+    return (
+      <View style={[s.photo, s.photoLoading]}>
+        {image.isError ? <Text style={s.photoFailed}>Картинка не загрузилась</Text> : <ActivityIndicator color={colors.primary} />}
+      </View>
+    );
+  }
+  return <Image source={{ uri: image.data.imageData }} style={s.photo} resizeMode="cover" />;
+}
+
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   bubble: { maxWidth: '85%', borderRadius: radius.lg, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
@@ -168,8 +200,11 @@ const s = StyleSheet.create({
   author: { color: colors.accent, fontSize: font.small, fontWeight: '600', marginBottom: 2 },
   body: { color: colors.text, fontSize: font.body, lineHeight: 21 },
   photo: { width: 220, height: 220, borderRadius: radius.md, marginVertical: 4 },
+  photoLoading: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceAlt },
+  photoFailed: { color: colors.textMuted, fontSize: font.small },
   photoBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   empty: { color: colors.textMuted, textAlign: 'center', marginTop: 24 },
+  error: { color: colors.danger, fontSize: font.small, textAlign: 'center', paddingHorizontal: spacing.md, paddingTop: spacing.sm },
   inputBar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderTopColor: colors.border, borderTopWidth: 1, backgroundColor: colors.bg },
   input: { flex: 1, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.full, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: colors.text, fontSize: font.body },
   sendBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },

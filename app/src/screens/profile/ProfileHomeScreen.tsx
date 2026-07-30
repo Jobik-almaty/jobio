@@ -50,6 +50,7 @@ export function ProfileHomeScreen({ navigation }: Props) {
           <Row label="Мои документы" onPress={() => navigation.navigate('Documents')} />
           <Row label="CV-генератор" onPress={() => navigation.navigate('Cv')} />
           <Row label="Тарифы и подписка" onPress={() => navigation.navigate('Paywall')} />
+          <Row label="Данные и конфиденциальность" onPress={() => navigation.navigate('Privacy')} />
         </View>
 
         <Button label="Выйти" variant="ghost" onPress={signOut} />

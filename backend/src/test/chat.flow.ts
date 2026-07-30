@@ -28,7 +28,12 @@ const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 let r = await app.inject({
   method: 'POST',
   url: '/auth/register',
-  payload: { email: `chat_${Date.now()}@jobio.test`, password: 'supersecret123' },
+  payload: {
+    email: `chat_${Date.now()}@jobio.test`,
+    password: 'supersecret123',
+    acceptPersonalData: true,
+    acceptCrossBorder: true,
+  },
 });
 check('register → 201', r.statusCode === 201);
 const token = r.json().accessToken as string;

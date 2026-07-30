@@ -25,11 +25,17 @@ export async function getSubscription(prisma: PrismaClient, userId: string): Pro
       data: { userId, tier: 'FREE', credits: TIER_CREDITS.FREE, periodResetAt: new Date(Date.now() + PERIOD_MS) },
     });
   }
-  if (sub.periodResetAt <= new Date()) {
+  const now = Date.now();
+  if (sub.periodResetAt.getTime() <= now) {
+    // Новую границу считаем от старой, а не от «сейчас»: проверка срабатывает только
+    // при обращении пользователя, и отсчёт от Date.now() сдвигал бы всю дальнейшую
+    // сетку начислений на длину простоя — накопительно, месяц за месяцем.
+    let nextReset = sub.periodResetAt.getTime();
+    while (nextReset <= now) nextReset += PERIOD_MS; // догоняем пропущенные периоды
     // Обновляется только квота тарифа. purchasedCredits не трогаем — они оплачены.
     sub = await prisma.subscription.update({
       where: { userId },
-      data: { credits: TIER_CREDITS[sub.tier], periodResetAt: new Date(Date.now() + PERIOD_MS) },
+      data: { credits: TIER_CREDITS[sub.tier], periodResetAt: new Date(nextReset) },
     });
   }
   return sub;

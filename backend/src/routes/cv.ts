@@ -31,6 +31,50 @@ function pickCvDesign(standard: string): CvDesign {
   return { accent: pick(ACCENTS), font: pick(FONTS), layout: pick(LAYOUTS) };
 }
 
+// Что из профиля уходит в модель. Список явный, а не «весь профиль целиком»:
+// данные передаются за границу (Anthropic, США), и по закону РК обрабатывать
+// можно только необходимое для цели. Серия и срок паспорта, дата рождения,
+// состав семьи и возраст детей для составления резюме не нужны — и не отправляются.
+type CvProfileFields = {
+  firstName: string | null;
+  lastName: string | null;
+  citizenship: string | null;
+  languages: string[];
+  occupation: string | null;
+  experienceYears: number | null;
+  skills: string[];
+  portfolioUrl: string | null;
+  education: string | null;
+  salaryMin: number | null;
+  currency: string;
+  targetCountry: string | null;
+  hobbies: string[];
+};
+
+function cvProfilePayload(p: CvProfileFields): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    firstName: p.firstName,
+    lastName: p.lastName,
+    citizenship: p.citizenship,
+    languages: p.languages,
+    occupation: p.occupation,
+    experienceYears: p.experienceYears,
+    skills: p.skills,
+    portfolioUrl: p.portfolioUrl,
+    education: p.education,
+    salaryMin: p.salaryMin,
+    currency: p.currency,
+    targetCountry: p.targetCountry,
+    hobbies: p.hobbies,
+  };
+  // Пустые поля не занимают контекст и не сбивают модель выдуманными «null».
+  for (const k of Object.keys(out)) {
+    const v = out[k];
+    if (v === null || v === undefined || (Array.isArray(v) && v.length === 0)) delete out[k];
+  }
+  return out;
+}
+
 // Генерация резюме из профиля под стандарт страны.
 export async function cvRoutes(app: FastifyInstance): Promise<void> {
   app.post('/cv', { preHandler: [app.authenticate] }, async (req, reply) => {
@@ -65,7 +109,7 @@ export async function cvRoutes(app: FastifyInstance): Promise<void> {
 Пиши как рекрутер: сильные глаголы действия, измеримые результаты (цифры, проценты) где данные позволяют, без клише вроде «командный игрок» и «стрессоустойчивость».
 Верни ТОЛЬКО HTML-фрагмент тела резюме — без markdown, без \`\`\`, без тегов <html>, <head>, <body> и без inline-стилей.
 Разметка: <h1> для ФИО кандидата, <h2> для названий секций, <p> для абзацев, <ul><li> для списков, <strong> для подчёркивания. ${LANGUAGES[parsed.data.language]}`;
-    const userMsg = `Данные кандидата (JSON):\n${JSON.stringify(profile, null, 2)}`;
+    const userMsg = `Данные кандидата (JSON):\n${JSON.stringify(cvProfilePayload(profile), null, 2)}`;
 
     try {
       // Резюме — длинный документ, ему нужен потолок выше чатового.

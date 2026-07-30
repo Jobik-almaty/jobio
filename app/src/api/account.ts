@@ -43,7 +43,9 @@ export const buyPackage = (token: string, country: string, months: number) =>
 
 // ── Каналы сообщества ──────────────────────────────────────
 export type Channel = { id: string; name: string; description: string | null; country: string | null; topic: string | null; members: number; messages: number; joined: boolean };
-export type ChannelMessage = { id: string; body: string; imageData?: string | null; createdAt: string; author: string; mine: boolean };
+// hasImage вместо самой картинки: список опрашивается раз в 5 секунд, и data-URI
+// до 5 МБ на сообщение перекачивался бы целиком при каждом опросе.
+export type ChannelMessage = { id: string; body: string; hasImage?: boolean; createdAt: string; author: string; mine: boolean };
 export type ChannelCategory = { id: string; label: string };
 
 export const getChannelCategories = () => api<{ categories: ChannelCategory[] }>('/community/channel-categories');
@@ -55,8 +57,15 @@ export const joinChannel = (token: string, id: string) =>
   api<{ ok: boolean }>(`/community/channels/${id}/join`, { method: 'POST', token });
 export const leaveChannel = (token: string, id: string) =>
   api<void>(`/community/channels/${id}/join`, { method: 'DELETE', token });
-export const getChannelMessages = (token: string, id: string) =>
-  api<{ messages: ChannelMessage[] }>(`/community/channels/${id}/messages`, { token });
+// before — id сообщения, от которого листаем в прошлое (страница отдаётся последними
+// сообщениями, nextBefore из ответа передаётся сюда для подгрузки истории).
+export const getChannelMessages = (token: string, id: string, before?: string) =>
+  api<{ messages: ChannelMessage[]; hasMore: boolean; nextBefore: string | null }>(
+    `/community/channels/${id}/messages${before ? `?before=${encodeURIComponent(before)}` : ''}`,
+    { token },
+  );
+export const getChannelMessageImage = (token: string, messageId: string) =>
+  api<{ imageData: string }>(`/community/messages/${messageId}/image`, { token });
 export const postChannelMessage = (token: string, id: string, body: string, imageData?: string) =>
   api<{ message: unknown }>(`/community/channels/${id}/messages`, { method: 'POST', token, body: { body, imageData } });
 export const reportMessage = (token: string, messageId: string, reason?: string) =>

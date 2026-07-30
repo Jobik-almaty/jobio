@@ -23,7 +23,7 @@ export function CountriesScreen({ navigation }: Props) {
   return (
     <Screen>
       <Title>Страны</Title>
-      <Subtitle>По популярности у аудитории СНГ. 👀 — сколько людей интересовались.</Subtitle>
+      <Subtitle>Направления, по которым мы ведём клиентов. 👀 — сколько людей интересовались.</Subtitle>
       <FlatList
         data={q.data?.countries ?? []}
         keyExtractor={(c) => c.code}

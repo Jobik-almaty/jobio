@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { searchJobs, JOB_CATEGORIES, type JobCategory } from '../lib/jobsProvider.js';
+import { searchJobsDetailed, JOB_CATEGORIES, type JobCategory } from '../lib/jobsProvider.js';
 import { matchJobs, NoProfileError } from '../lib/matching.js';
 import { chooseModel, creditCost } from '../lib/tiers.js';
 import { debitCredits, getSubscription, availableCredits } from '../lib/credits.js';
@@ -31,13 +31,13 @@ export async function jobsRoutes(app: FastifyInstance): Promise<void> {
   // Поиск вакансий (фильтры: запрос, страна, релокация, категория).
   app.get('/jobs', { preHandler: [app.authenticate] }, async (req) => {
     const q = req.query as { query?: string; country?: string; relocation?: string; category?: string };
-    const jobs = await searchJobs({
+    const { jobs, degraded, unsupportedMarket } = await searchJobsDetailed({
       query: q.query,
       country: q.country,
       relocation: q.relocation === 'true',
       category: q.category as JobCategory | undefined,
     });
-    return { jobs };
+    return { jobs, degraded, unsupportedMarket };
   });
 
   // ИИ-подбор вакансий под профиль кандидата (платно, списываем кредиты).

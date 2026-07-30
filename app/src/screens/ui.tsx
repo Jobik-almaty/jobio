@@ -65,6 +65,19 @@ export function Card({ children, onPress }: { children: ReactNode; onPress?: () 
   return <View style={s.card}>{children}</View>;
 }
 
+// Галочка согласия. Своя, а не из библиотеки: закон требует, чтобы согласие давалось
+// осознанным действием, поэтому состояние всегда приходит снаружи и по умолчанию false.
+export function Checkbox({ checked, onToggle, children }: { checked: boolean; onToggle: () => void; children: ReactNode }) {
+  return (
+    <TouchableOpacity style={s.checkboxRow} onPress={onToggle} activeOpacity={0.8}>
+      <View style={[s.checkboxBox, checked && s.checkboxBoxOn]}>
+        {checked ? <Text style={s.checkboxMark}>✓</Text> : null}
+      </View>
+      <View style={{ flex: 1 }}>{children}</View>
+    </TouchableOpacity>
+  );
+}
+
 export function Row({ label, value, onPress }: { label: string; value?: string; onPress?: () => void }) {
   const Comp: typeof View | typeof TouchableOpacity = onPress ? TouchableOpacity : View;
   return (
@@ -106,6 +119,10 @@ const s = StyleSheet.create({
   error: { color: colors.danger, fontSize: font.small },
   card: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.md, padding: spacing.md, gap: spacing.xs },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.md },
+  checkboxRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  checkboxBox: { width: 22, height: 22, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  checkboxBoxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  checkboxMark: { color: '#fff', fontSize: 14, fontWeight: '700', lineHeight: 18 },
   rowLabel: { color: colors.text, fontSize: font.body },
   rowValue: { color: colors.textMuted, fontSize: font.small },
   chevron: { color: colors.textMuted, fontSize: 22 },

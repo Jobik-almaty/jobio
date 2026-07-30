@@ -76,12 +76,16 @@ export function CvScreen() {
       // Веб: печать в новой вкладке — браузер сам предложит «Сохранить как PDF».
       if (Platform.OS === 'web') {
         const w = window.open('', '_blank');
-        if (w) {
-          w.document.write(buildCvDocument(cvHtml, design));
-          w.document.close();
-          w.focus();
-          setTimeout(() => w.print(), 300);
+        if (!w) {
+          // Блокировщик всплывающих окон вернёт null — раньше функция молча
+          // завершалась, и пользователь не понимал, почему ничего не произошло.
+          setError('Браузер заблокировал всплывающее окно. Разрешите всплывающие окна для этого сайта и нажмите «Поделиться PDF» ещё раз.');
+          return;
         }
+        w.document.write(buildCvDocument(cvHtml, design));
+        w.document.close();
+        w.focus();
+        setTimeout(() => w.print(), 300);
         return;
       }
       const { uri } = await Print.printToFileAsync({ html: buildCvDocument(cvHtml, design) });

@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Button, ErrorText, Field, Screen, Subtitle, Title } from '../ui';
+import { Button, Checkbox, ErrorText, Field, Screen, Subtitle, Title } from '../ui';
 import { useAuth } from '../../store/auth';
 import { humanError } from '../../lib/errors';
 import type { AuthStackParamList } from '../../navigation/types';
+import { colors, font } from '../../theme';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'SignUp'>;
 
@@ -15,13 +16,21 @@ export function SignUpScreen({ navigation }: Props) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const canSubmit = email.includes('@') && password.length >= 8 && !loading;
+  // Оба согласия по закону РК должны быть отдельными и даваться осознанно, поэтому
+  // изначально выключены: предустановленная галочка согласием не считается.
+  // Передача данных за границу (профиль и переписка уходят в Anthropic, США) —
+  // самостоятельное основание, общим согласием на обработку она не покрывается.
+  const [acceptPersonalData, setAcceptPersonalData] = useState(false);
+  const [acceptCrossBorder, setAcceptCrossBorder] = useState(false);
+
+  const canSubmit =
+    email.includes('@') && password.length >= 8 && acceptPersonalData && acceptCrossBorder && !loading;
 
   async function submit() {
     setError('');
     setLoading(true);
     try {
-      await signUp(email.trim(), password);
+      await signUp(email.trim(), password, { acceptPersonalData, acceptCrossBorder });
       // успех → RootNavigator сам переключит на онбординг
     } catch (e) {
       setError(humanError(e));
@@ -48,6 +57,34 @@ export function SignUpScreen({ navigation }: Props) {
           value={password}
           onChangeText={setPassword}
         />
+
+        <Checkbox checked={acceptPersonalData} onToggle={() => setAcceptPersonalData((v) => !v)}>
+          <Text style={{ color: colors.text, fontSize: font.small, lineHeight: 19 }}>
+            Я согласен на сбор и обработку моих персональных данных.{' '}
+            <Text style={{ color: colors.primary }} onPress={() => navigation.navigate('Legal', { doc: 'personalData' })}>
+              Условия
+            </Text>
+          </Text>
+        </Checkbox>
+
+        <Checkbox checked={acceptCrossBorder} onToggle={() => setAcceptCrossBorder((v) => !v)}>
+          <Text style={{ color: colors.text, fontSize: font.small, lineHeight: 19 }}>
+            Я согласен на передачу данных за границу для работы ИИ-ассистента.{' '}
+            <Text style={{ color: colors.primary }} onPress={() => navigation.navigate('Legal', { doc: 'crossBorder' })}>
+              Условия
+            </Text>
+          </Text>
+          <Text style={{ color: colors.textMuted, fontSize: font.small, lineHeight: 18, marginTop: 2 }}>
+            Данные профиля и переписки обрабатываются Anthropic (США). Без этого Джобик работать не сможет.
+          </Text>
+        </Checkbox>
+
+        <TouchableOpacity onPress={() => navigation.navigate('Legal', { doc: 'privacy' })}>
+          <Text style={{ color: colors.textMuted, fontSize: font.small, textDecorationLine: 'underline' }}>
+            Политика конфиденциальности
+          </Text>
+        </TouchableOpacity>
+
         <ErrorText>{error}</ErrorText>
         <Button label={loading ? 'Создаю…' : 'Создать аккаунт'} onPress={submit} disabled={!canSubmit} />
         <Button label="Уже есть аккаунт? Войти" variant="ghost" onPress={() => navigation.replace('SignIn')} />

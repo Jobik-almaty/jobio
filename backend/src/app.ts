@@ -18,11 +18,14 @@ import { onboardingRoutes } from './routes/onboarding.js';
 import { jobsRoutes } from './routes/jobs.js';
 import { countriesRoutes } from './routes/countries.js';
 import { visaRoutes } from './routes/visa.js';
+import { journeyRoutes } from './routes/journey.js';
 import { cvRoutes } from './routes/cv.js';
 import { documentsRoutes } from './routes/documents.js';
 import { communityRoutes } from './routes/community.js';
 import { subscriptionRoutes } from './routes/subscription.js';
 import { packagesRoutes } from './routes/packages.js';
+import { adminRoutes } from './routes/admin.js';
+import { legalRoutes } from './routes/legal.js';
 
 export function buildApp(): FastifyInstance {
   const app = Fastify({
@@ -83,11 +86,14 @@ export function buildApp(): FastifyInstance {
   app.register(jobsRoutes);
   app.register(countriesRoutes);
   app.register(visaRoutes);
+  app.register(journeyRoutes);
   app.register(cvRoutes);
   app.register(documentsRoutes);
   app.register(communityRoutes);
   app.register(subscriptionRoutes);
   app.register(packagesRoutes);
+  app.register(adminRoutes);
+  app.register(legalRoutes);
 
   // Веб-версия приложения: если рядом лежит собранная статика (public/),
   // раздаём её с этого же сервера — один сервис хостит и API, и сайт.

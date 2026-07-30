@@ -10,7 +10,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useAuth } from '../store/auth';
 import { colors } from '../theme';
-import type { AuthStackParamList, GuideStackParamList, ProfileStackParamList, CommunityStackParamList } from './types';
+import type { AuthStackParamList, GuideStackParamList, ProfileStackParamList, CommunityStackParamList, AdminStackParamList } from './types';
 import { WelcomeScreen } from '../screens/auth/WelcomeScreen';
 import { SignInScreen } from '../screens/auth/SignInScreen';
 import { SignUpScreen } from '../screens/auth/SignUpScreen';
@@ -23,18 +23,26 @@ import { ChannelScreen } from '../screens/main/ChannelScreen';
 import { GuideHomeScreen } from '../screens/guide/GuideHomeScreen';
 import { CountriesScreen } from '../screens/guide/CountriesScreen';
 import { CountryDetailScreen } from '../screens/guide/CountryDetailScreen';
-import { VisaScreen } from '../screens/guide/VisaScreen';
+import { JourneyScreen } from '../screens/guide/JourneyScreen';
+import { JourneyDetailScreen } from '../screens/guide/JourneyDetailScreen';
 import { ProfileHomeScreen } from '../screens/profile/ProfileHomeScreen';
 import { EditProfileScreen } from '../screens/profile/EditProfileScreen';
 import { DocumentsScreen } from '../screens/profile/DocumentsScreen';
 import { CvScreen } from '../screens/profile/CvScreen';
 import { PaywallScreen } from '../screens/profile/PaywallScreen';
+import { AdminHomeScreen } from '../screens/admin/AdminHomeScreen';
+import { AdminUsersScreen } from '../screens/admin/AdminUsersScreen';
+import { AdminUserDetailScreen } from '../screens/admin/AdminUserDetailScreen';
+import { AdminModerationScreen } from '../screens/admin/AdminModerationScreen';
+import { LegalScreen } from '../screens/legal/LegalScreen';
+import { PrivacyScreen } from '../screens/profile/PrivacyScreen';
 
 const RootStack = createNativeStackNavigator();
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const GuideStack = createNativeStackNavigator<GuideStackParamList>();
 const ProfileStack = createNativeStackNavigator<ProfileStackParamList>();
 const CommunityStack = createNativeStackNavigator<CommunityStackParamList>();
+const AdminStack = createNativeStackNavigator<AdminStackParamList>();
 const Tab = createBottomTabNavigator();
 
 const navTheme = {
@@ -45,7 +53,7 @@ const navTheme = {
 // Стиль шапки для внутренних экранов стеков (с кнопкой «назад»).
 const innerHeader = { headerShown: true, headerStyle: { backgroundColor: colors.bg }, headerTintColor: colors.text, headerTitle: '' } as const;
 
-const TAB_ICON: Record<string, string> = { Чат: '💬', Вакансии: '💼', Гид: '🌍', Сообщество: '👥', Профиль: '👤' };
+const TAB_ICON: Record<string, string> = { Чат: '💬', Вакансии: '💼', Гид: '🌍', Сообщество: '👥', Профиль: '👤', Админка: '🛠️' };
 
 function Splash() {
   return (
@@ -62,6 +70,8 @@ function AuthFlow() {
       <AuthStack.Screen name="SignIn" component={SignInScreen} />
       <AuthStack.Screen name="SignUp" component={SignUpScreen} />
       <AuthStack.Screen name="ForgotPassword" component={ForgotPasswordScreen} options={innerHeader} />
+      {/* Тексты согласий обязаны открываться до регистрации, поэтому экран есть и здесь. */}
+      <AuthStack.Screen name="Legal" component={LegalScreen} options={innerHeader} />
     </AuthStack.Navigator>
   );
 }
@@ -72,7 +82,8 @@ function GuideFlow() {
       <GuideStack.Screen name="GuideHome" component={GuideHomeScreen} options={{ headerShown: false }} />
       <GuideStack.Screen name="Countries" component={CountriesScreen} options={innerHeader} />
       <GuideStack.Screen name="CountryDetail" component={CountryDetailScreen} options={innerHeader} />
-      <GuideStack.Screen name="Visa" component={VisaScreen} options={innerHeader} />
+      <GuideStack.Screen name="Journey" component={JourneyScreen} options={innerHeader} />
+      <GuideStack.Screen name="JourneyDetail" component={JourneyDetailScreen} options={innerHeader} />
     </GuideStack.Navigator>
   );
 }
@@ -94,11 +105,28 @@ function ProfileFlow() {
       <ProfileStack.Screen name="Documents" component={DocumentsScreen} options={innerHeader} />
       <ProfileStack.Screen name="Cv" component={CvScreen} options={innerHeader} />
       <ProfileStack.Screen name="Paywall" component={PaywallScreen} options={innerHeader} />
+      <ProfileStack.Screen name="Privacy" component={PrivacyScreen} options={innerHeader} />
+      <ProfileStack.Screen name="Legal" component={LegalScreen} options={innerHeader} />
     </ProfileStack.Navigator>
   );
 }
 
+function AdminFlow() {
+  return (
+    <AdminStack.Navigator>
+      <AdminStack.Screen name="AdminHome" component={AdminHomeScreen} options={{ headerShown: false }} />
+      <AdminStack.Screen name="AdminUsers" component={AdminUsersScreen} options={innerHeader} />
+      <AdminStack.Screen name="AdminUserDetail" component={AdminUserDetailScreen} options={innerHeader} />
+      <AdminStack.Screen name="AdminModeration" component={AdminModerationScreen} options={innerHeader} />
+    </AdminStack.Navigator>
+  );
+}
+
 function MainTabs() {
+  // Вкладку админки видит только владелец роли ADMIN. Это лишь UX: настоящая
+  // защита данных — на сервере, где каждый /admin-роут отвечает 403 не-админу.
+  const isAdmin = useAuth((s) => s.user?.role) === 'ADMIN';
+
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
@@ -114,6 +142,7 @@ function MainTabs() {
       <Tab.Screen name="Гид" component={GuideFlow} />
       <Tab.Screen name="Сообщество" component={CommunityFlow} />
       <Tab.Screen name="Профиль" component={ProfileFlow} />
+      {isAdmin && <Tab.Screen name="Админка" component={AdminFlow} />}
     </Tab.Navigator>
   );
 }

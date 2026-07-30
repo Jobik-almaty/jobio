@@ -72,38 +72,46 @@ export function JobsScreen() {
       {jobs.isLoading ? (
         <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} />
       ) : (
-        <FlatList
-          data={jobs.data?.jobs ?? []}
-          style={{ flex: 1 }}
-          keyExtractor={(j) => `${j.source}-${j.externalId}`}
-          contentContainerStyle={{ gap: spacing.sm, paddingTop: spacing.sm, paddingBottom: 24 }}
-          renderItem={({ item }) => (
-            <View style={s.card}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text style={s.jobTitle}>{item.title}</Text>
-                <TouchableOpacity onPress={() => toggleSave(item)}>
-                  <Text style={{ fontSize: 20 }}>{savedIds.has(item.externalId) ? '★' : '☆'}</Text>
-                </TouchableOpacity>
+        <>
+          {/* Мок или страна вне охвата живых источников — честно предупреждаем, а не выдаём выдумку за реальные вакансии. */}
+          {jobs.data?.unsupportedMarket ? (
+            <Text style={s.notice}>По этой стране пока нет живого источника вакансий — показаны примеры.</Text>
+          ) : jobs.data?.degraded ? (
+            <Text style={s.notice}>Источник вакансий временно недоступен — показаны примеры.</Text>
+          ) : null}
+          <FlatList
+            data={jobs.data?.jobs ?? []}
+            style={{ flex: 1 }}
+            keyExtractor={(j) => `${j.source}-${j.externalId}`}
+            contentContainerStyle={{ gap: spacing.sm, paddingTop: spacing.sm, paddingBottom: 24 }}
+            renderItem={({ item }) => (
+              <View style={s.card}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text style={s.jobTitle}>{item.title}</Text>
+                  <TouchableOpacity onPress={() => toggleSave(item)}>
+                    <Text style={{ fontSize: 20 }}>{savedIds.has(item.externalId) ? '★' : '☆'}</Text>
+                  </TouchableOpacity>
+                </View>
+                <Text style={s.company}>{item.company} · {item.location}</Text>
+                <Text style={s.salary}>{item.salary} · {item.language}</Text>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  {item.relocation ? <Text style={s.reloc}>✈ Готовы к релокации</Text> : <View />}
+                  <TouchableOpacity style={s.openBtn} onPress={() => Linking.openURL(item.url)}>
+                    <Text style={s.openText}>Перейти →</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
-              <Text style={s.company}>{item.company} · {item.location}</Text>
-              <Text style={s.salary}>{item.salary} · {item.language}</Text>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                {item.relocation ? <Text style={s.reloc}>✈ Готовы к релокации</Text> : <View />}
-                <TouchableOpacity style={s.openBtn} onPress={() => Linking.openURL(item.url)}>
-                  <Text style={s.openText}>Перейти →</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
-          // Сбой источника вакансий выглядел как «ничего не найдено» — а это разные вещи.
-          ListEmptyComponent={
-            <Text style={s.empty}>
-              {jobs.isError
-                ? 'Не удалось загрузить вакансии. Проверьте связь и потяните экран вниз.'
-                : 'В этой категории пока ничего не найдено'}
-            </Text>
-          }
-        />
+            )}
+            // Сбой источника вакансий выглядел как «ничего не найдено» — а это разные вещи.
+            ListEmptyComponent={
+              <Text style={s.empty}>
+                {jobs.isError
+                  ? 'Не удалось загрузить вакансии. Проверьте связь и потяните экран вниз.'
+                  : 'В этой категории пока ничего не найдено'}
+              </Text>
+            }
+          />
+        </>
       )}
     </Screen>
   );
@@ -126,4 +134,5 @@ const s = StyleSheet.create({
   openBtn: { backgroundColor: colors.primaryDark, borderRadius: radius.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
   openText: { color: '#fff', fontSize: font.small, fontWeight: '600' },
   empty: { color: colors.textMuted, textAlign: 'center', marginTop: 24 },
+  notice: { color: colors.textMuted, fontSize: font.small, textAlign: 'center', paddingVertical: spacing.xs },
 });

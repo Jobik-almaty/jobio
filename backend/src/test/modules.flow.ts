@@ -16,7 +16,11 @@ function check(name: string, cond: boolean): void {
 
 const H = (t: string) => ({ authorization: `Bearer ${t}` });
 async function register(email: string): Promise<string> {
-  const r = await app.inject({ method: 'POST', url: '/auth/register', payload: { email, password: 'supersecret123' } });
+  const r = await app.inject({
+    method: 'POST',
+    url: '/auth/register',
+    payload: { email, password: 'supersecret123', acceptPersonalData: true, acceptCrossBorder: true },
+  });
   return r.json().accessToken as string;
 }
 
@@ -87,7 +91,12 @@ check('избранное пусто', (await get('/jobs/saved')).json().saved.l
 // ─── СТРАНЫ ───────────────────────────────────────────────
 console.log('— Страны');
 r = await get('/countries');
-check('GET /countries → список стран (20+)', r.json().countries.length >= 20);
+// Каталог намеренно короткий: только направления, по которым сервис ведёт клиента.
+check('GET /countries → пять направлений', r.json().countries.length === 5);
+check('в каталоге ровно Мальдивы, Турция, Германия, Польша, Словакия', (() => {
+  const codes = (r.json().countries as { code: string }[]).map((c) => c.code).sort();
+  return JSON.stringify(codes) === JSON.stringify(['DE', 'MV', 'PL', 'SK', 'TR']);
+})());
 check('страны отсортированы по популярности', (() => {
   const cs = r.json().countries as { popularity: number }[];
   return cs.every((c, i) => i === 0 || cs[i - 1].popularity >= c.popularity);
@@ -96,6 +105,51 @@ r = await get('/countries/DE');
 check('GET /countries/DE → Германия', r.json().country.name === 'Германия');
 r = await get('/countries/XX');
 check('неизвестная страна → 404', r.statusCode === 404);
+
+// ─── ПУТЬ КЛИЕНТА ─────────────────────────────────────────
+console.log('— Путь клиента');
+check('GET /journey без токена → 401', (await app.inject({ method: 'GET', url: '/journey' })).statusCode === 401);
+r = await get('/journey');
+check('GET /journey → пять направлений', r.json().countries.length === 5);
+const mvCard = (r.json().countries as { code: string; available: boolean; stagesTotal: number; stagesDone: number }[]).find((c) => c.code === 'MV')!;
+check('по Мальдивам путь доступен и в нём 7 этапов', mvCard.available === true && mvCard.stagesTotal === 7);
+check('пройденных этапов пока нет', mvCard.stagesDone === 0);
+check('по стране без пути available=false', (r.json().countries as { code: string; available: boolean }[]).find((c) => c.code === 'DE')!.available === false);
+
+r = await get('/journey/MV');
+check('GET /journey/MV → 7 этапов', r.json().stages.length === 7);
+check('этапы по умолчанию не начаты', (r.json().stages as { status: string }[]).every((s) => s.status === 'TODO'));
+check('у этапа есть что делает кандидат и что берут на себя', (() => {
+  const s = r.json().stages[0] as { youDo: string[]; weDo: string[] };
+  return s.youDo.length > 0 && s.weDo.length > 0;
+})());
+r = await get('/journey/DE');
+check('страна из каталога без пути → available=false, этапов нет', r.json().available === false && r.json().stages.length === 0);
+r = await get('/journey/XX');
+check('страна вне каталога → 404', r.statusCode === 404);
+
+r = await patch('/journey/MV/interview-prep', { status: 'DONE' });
+check('отметка этапа → 200', r.statusCode === 200);
+r = await get('/journey/MV');
+check('статус этапа сохранился', (r.json().stages as { key: string; status: string }[]).find((s) => s.key === 'interview-prep')!.status === 'DONE');
+check('счётчик пройденных вырос', (await get('/journey')).json().countries.find((c: { code: string }) => c.code === 'MV').stagesDone === 1);
+// Повторная отметка не должна плодить строки: иначе счётчик пройденных этапов
+// начинает расти от кликов, а не от реального прогресса.
+await patch('/journey/MV/interview-prep', { status: 'DONE' });
+check('повторная отметка не задваивает прогресс', (await get('/journey')).json().countries.find((c: { code: string }) => c.code === 'MV').stagesDone === 1);
+r = await patch('/journey/MV/interview-prep', { status: 'TODO' });
+check('отметку можно снять', (await get('/journey')).json().countries.find((c: { code: string }) => c.code === 'MV').stagesDone === 0);
+
+check('несуществующий этап → 404', (await patch('/journey/MV/no-such-stage', { status: 'DONE' })).statusCode === 404);
+check('этап у страны без пути → 404', (await patch('/journey/DE/interview-prep', { status: 'DONE' })).statusCode === 404);
+check('неизвестный статус → 400', (await patch('/journey/MV/interview-prep', { status: 'MAYBE' })).statusCode === 400);
+
+// Прогресс — персональный: чужие отметки не должны подмешиваться в свой путь.
+await patch('/journey/MV/documents', { status: 'DONE' });
+const otherToken = await register(`journey_other_${Date.now()}@jobio.test`);
+check('у другого пользователя свой прогресс', (await get('/journey', otherToken)).json().countries.find((c: { code: string }) => c.code === 'MV').stagesDone === 0);
+check('чужие отметки не видны в этапах', (await get('/journey/MV', otherToken)).json().stages.every((s: { status: string }) => s.status === 'TODO'));
+await patch('/journey/MV/documents', { status: 'TODO' });
 
 // ─── ВИЗЫ + ТРЕКЕР ────────────────────────────────────────
 console.log('— Визы');
@@ -122,8 +176,15 @@ check('заявка без контакта → 400', r.statusCode === 400);
 
 // ─── CV-ГЕНЕРАТОР (списание кредитов) ─────────────────────
 console.log('— CV-генератор');
+// Паспортные данные и состав семьи не нужны для резюме, а уходили бы за границу
+// вместе с профилем. Заполняем их, чтобы проверка ниже была не пустой.
+await patch('/profile', { passportSeries: 'N01234567', citizenship: 'Казахстан', childrenCount: 2 });
 r = await post('/cv', { standard: 'europass' });
 check('POST /cv → 200', r.statusCode === 200);
+// Заглушка ИИ возвращает эхо отправленного промпта — по нему видно, что реально ушло в модель.
+check('серия паспорта не уходит в модель', !r.json().cv.includes('N01234567'));
+check('состав семьи не уходит в модель', !r.json().cv.includes('childrenCount'));
+check('профессия в модель уходит', r.json().cv.includes('Backend Developer'));
 check('CV-текст получен', typeof r.json().cv === 'string' && r.json().cv.length > 0);
 check('списано до 21 кредита (29−8)', r.json().creditsRemaining === 21);
 const design = r.json().design as { accent?: string; font?: string; layout?: string } | undefined;
@@ -172,7 +233,7 @@ check('невалидный тариф → 400', r.statusCode === 400);
 console.log('— Пакеты по странам');
 r = await get('/packages');
 check('GET /packages → 3 тарифа-срока', r.json().plans.length === 3);
-check('пакеты: список стран не пуст', r.json().countries.length >= 20);
+check('пакеты: список стран совпадает с каталогом', r.json().countries.length === 5);
 r = await post('/packages/buy', { country: 'DE', months: 3 });
 check('покупка пакета DE на 3 мес → 201', r.statusCode === 201);
 check('покупка вернула пакет на нужную страну', r.json().package.country === 'DE');
@@ -208,7 +269,9 @@ r = await post(`/community/channels/${channelId}/messages`, { body: '', imageDat
 check('фото-сообщение → 201', r.statusCode === 201);
 const photoMsgId = r.json().message.id as string;
 r = await get(`/community/channels/${channelId}/messages`);
-check('фото возвращается в ленте', r.json().messages.some((m: { id: string; imageData?: string }) => m.id === photoMsgId && m.imageData === PNG_URI));
+check('фото помечено hasImage в ленте', r.json().messages.some((m: { id: string; hasImage?: boolean }) => m.id === photoMsgId && m.hasImage === true));
+r = await get(`/community/messages/${photoMsgId}/image`);
+check('содержимое фото отдаётся отдельным роутом', r.statusCode === 200 && r.json().imageData === PNG_URI);
 r = await post(`/community/channels/${channelId}/messages`, { body: '', imageData: 'data:text/html;base64,PGI+' });
 check('не-изображение отклоняется → 400', r.statusCode === 400);
 r = await post(`/community/channels/${channelId}/messages`, { body: '' });
@@ -226,6 +289,8 @@ for (const [i, rt] of reporters.entries()) {
 check('после 3 жалоб сообщение скрыто', r.json().hidden === true);
 r = await get(`/community/channels/${channelId}/messages`);
 check('скрытое не отдаётся в ленте', !r.json().messages.some((m: { id: string }) => m.id === photoMsgId));
+r = await get(`/community/messages/${photoMsgId}/image`);
+check('картинка скрытого сообщения → 404', r.statusCode === 404);
 r = await post(`/community/messages/${photoMsgId}/report`, {}, reporters[0]);
 check('жалоба на скрытое → 404', r.statusCode === 404);
 
