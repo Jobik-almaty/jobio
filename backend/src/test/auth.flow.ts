@@ -206,6 +206,56 @@ check(
 );
 check('отозванное согласие осталось в истории', consents.filter((c) => c.kind === 'CROSS_BORDER').length === 2);
 
+// — pending: чего пользователю не хватает прямо сейчас. По этому полю приложение
+//   решает, показывать ли экран-заслон с согласиями, поэтому оно проверяется отдельно.
+r = await app.inject({ method: 'GET', url: '/legal/consents', headers: bearer(access) });
+check('у пользователя со всеми согласиями pending пуст', r.json().pending.length === 0);
+check('отдаются актуальные версии документов', r.json().versions.PERSONAL_DATA === LEGAL.personalDataConsentVersion);
+
+r = await app.inject({
+  method: 'POST',
+  url: '/legal/consents/revoke',
+  headers: bearer(access),
+  payload: { kind: 'CROSS_BORDER' },
+});
+r = await app.inject({ method: 'GET', url: '/legal/consents', headers: bearer(access) });
+check('после отзыва вид попадает в pending', JSON.stringify(r.json().pending) === JSON.stringify(['CROSS_BORDER']));
+await app.inject({
+  method: 'POST',
+  url: '/legal/consents/accept',
+  headers: bearer(access),
+  payload: { kind: 'CROSS_BORDER' },
+});
+r = await app.inject({ method: 'GET', url: '/legal/consents', headers: bearer(access) });
+check('после согласия pending снова пуст', r.json().pending.length === 0);
+
+// — Аккаунт, заведённый до появления согласий: записей Consent нет вообще.
+//   Ровно таких пользователей на проде 57, и войти они должны на экран-заслон,
+//   а не в приложение — иначе обработка идёт без законного основания.
+const legacyEmail = `legacy_${Date.now()}@jobio.test`;
+r = await app.inject({ method: 'POST', url: '/auth/register', payload: { email: legacyEmail, password, ...consent } });
+const legacyAccess = r.json().accessToken as string;
+await app.prisma.consent.deleteMany({ where: { user: { email: legacyEmail } } });
+r = await app.inject({ method: 'GET', url: '/legal/consents', headers: bearer(legacyAccess) });
+check('старый аккаунт без согласий: pending содержит оба вида', r.json().pending.length === 2);
+check('вход при этом не сломан (роут отвечает 200)', r.statusCode === 200);
+for (const kind of ['PERSONAL_DATA', 'CROSS_BORDER']) {
+  await app.inject({ method: 'POST', url: '/legal/consents/accept', headers: bearer(legacyAccess), payload: { kind } });
+}
+r = await app.inject({ method: 'GET', url: '/legal/consents', headers: bearer(legacyAccess) });
+check('после принятия условий старый аккаунт проходит заслон', r.json().pending.length === 0);
+check('согласия записаны на актуальные версии',
+  (r.json().consents as ConsentRow[]).every((c) => c.documentVersion === LEGAL.personalDataConsentVersion));
+
+// — Согласие на устаревшую редакцию документа не считается действующим: если текст
+//   обновили, человек должен увидеть заслон снова.
+await app.prisma.consent.updateMany({
+  where: { user: { email: legacyEmail }, kind: 'PERSONAL_DATA' },
+  data: { documentVersion: '2000-01-01' },
+});
+r = await app.inject({ method: 'GET', url: '/legal/consents', headers: bearer(legacyAccess) });
+check('согласие на старую редакцию → снова в pending', r.json().pending.includes('PERSONAL_DATA'));
+
 // — Право «отозвать согласие и потребовать удаления»: удаление аккаунта
 const doomedEmail = `doomed_${Date.now()}@jobio.test`;
 r = await app.inject({ method: 'POST', url: '/auth/register', payload: { email: doomedEmail, password, ...consent } });

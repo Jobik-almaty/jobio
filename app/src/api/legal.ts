@@ -23,7 +23,16 @@ export type Consent = {
 
 export const getLegalDocuments = () => api<LegalDocuments>('/legal/documents');
 
-export const getConsents = (token: string) => api<{ consents: Consent[] }>('/legal/consents', { token });
+// pending — виды согласий, которых у пользователя сейчас нет: либо аккаунт заведён
+// до появления согласий, либо документ обновился. Считает сервер (см. routes/legal.ts),
+// клиент только показывает; своего правила «чего не хватает» у приложения быть не должно.
+export type ConsentsResponse = {
+  consents: Consent[];
+  pending: ConsentKind[];
+  versions: Record<ConsentKind, string>;
+};
+
+export const getConsents = (token: string) => api<ConsentsResponse>('/legal/consents', { token });
 
 // Версию не передаём: сервер сам фиксирует свою текущую, иначе клиент мог бы
 // записать согласие на редакцию, которой нет.

@@ -30,7 +30,20 @@ export async function legalRoutes(app: FastifyInstance): Promise<void> {
       orderBy: { acceptedAt: 'asc' },
       select: { kind: true, documentVersion: true, acceptedAt: true, revokedAt: true },
     });
-    return { consents };
+
+    // Чего не хватает прямо сейчас. Считает сервер, а не клиент: правило «согласие
+    // действует, только если оно не отозвано И дано на текущую редакцию документа»
+    // юридическое, и разъехаться между платформами оно не должно.
+    // Непустой pending — это про две ситуации сразу: аккаунт заведён до того, как
+    // согласия появились (57 таких на момент 31.07.2026), либо текст документа
+    // обновился и старое согласие больше не покрывает новую редакцию.
+    const pending = (Object.keys(CONSENT_VERSION) as (keyof typeof CONSENT_VERSION)[]).filter(
+      (kind) =>
+        !consents.some(
+          (c) => c.kind === kind && c.revokedAt === null && c.documentVersion === CONSENT_VERSION[kind],
+        ),
+    );
+    return { consents, pending, versions: CONSENT_VERSION };
   });
 
   // ── Согласие с актуальной версией документа ───────────────

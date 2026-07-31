@@ -1,7 +1,7 @@
 import { ScrollView, Text, StyleSheet } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, Title } from '../ui';
-import { LEGAL_DOCS } from '../../lib/legalText';
+import { LEGAL_DOCS, type LegalDocKey } from '../../lib/legalText';
 import type { LegalStackParamList } from '../../navigation/types';
 import { colors, font, spacing } from '../../theme';
 
@@ -10,17 +10,26 @@ type Props = NativeStackScreenProps<LegalStackParamList, 'Legal'>;
 // Документы лежат строками в legalText.ts, а не грузятся с сервера: текст согласия
 // обязан быть виден до регистрации, когда токена ещё нет и сеть может отсутствовать.
 export function LegalScreen({ route }: Props) {
-  const doc = LEGAL_DOCS[route.params.doc];
-
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ gap: spacing.sm, paddingBottom: spacing.xl }}>
-        <Title>{doc.title}</Title>
-        {doc.text.split('\n').map((line, i) => (
-          <Paragraph key={i} line={line} />
-        ))}
+        <LegalScreenBody doc={route.params.doc} />
       </ScrollView>
     </Screen>
+  );
+}
+
+// Тело без своего Screen/ScrollView: тот же текст показывает экран-заслон согласий,
+// куда пользователь попадает до сборки стека навигации и уйти на отдельный экран не может.
+export function LegalScreenBody({ doc: key }: { doc: LegalDocKey }) {
+  const doc = LEGAL_DOCS[key];
+  return (
+    <>
+      <Title>{doc.title}</Title>
+      {doc.text.split('\n').map((line, i) => (
+        <Paragraph key={i} line={line} />
+      ))}
+    </>
   );
 }
 

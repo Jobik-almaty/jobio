@@ -1,14 +1,17 @@
 // Корневое ветвление навигации:
-//   loading              → сплэш
-//   signedOut            → AuthStack (Welcome / SignIn / SignUp)
-//   signedIn, !onboarded → OnboardingScreen
-//   signedIn, onboarded  → основные табы
+//   loading                → сплэш
+//   signedOut              → AuthStack (Welcome / SignIn / SignUp)
+//   signedIn, нет согласий  → ConsentGate (заслон)
+//   signedIn, !onboarded   → OnboardingScreen
+//   signedIn, onboarded    → основные табы
 import { useEffect } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../store/auth';
+import { getConsents } from '../api/legal';
 import { colors } from '../theme';
 import type { AuthStackParamList, GuideStackParamList, ProfileStackParamList, CommunityStackParamList, AdminStackParamList } from './types';
 import { WelcomeScreen } from '../screens/auth/WelcomeScreen';
@@ -35,6 +38,7 @@ import { AdminUsersScreen } from '../screens/admin/AdminUsersScreen';
 import { AdminUserDetailScreen } from '../screens/admin/AdminUserDetailScreen';
 import { AdminModerationScreen } from '../screens/admin/AdminModerationScreen';
 import { LegalScreen } from '../screens/legal/LegalScreen';
+import { ConsentGateScreen } from '../screens/legal/ConsentGateScreen';
 import { PrivacyScreen } from '../screens/profile/PrivacyScreen';
 
 const RootStack = createNativeStackNavigator();
@@ -151,18 +155,37 @@ export function RootNavigator() {
   const status = useAuth((s) => s.status);
   const onboarded = useAuth((s) => s.onboarded);
   const bootstrap = useAuth((s) => s.bootstrap);
+  const token = useAuth((s) => s.accessToken);
 
   useEffect(() => {
     bootstrap();
   }, [bootstrap]);
 
+  // Каких согласий не хватает — решает сервер. Спрашиваем только у вошедшего
+  // пользователя и до всего остального: без согласия обработка данных незаконна,
+  // а любой экран внутри сразу начинает их обрабатывать.
+  const consents = useQuery({
+    queryKey: ['consents'],
+    queryFn: () => getConsents(token!),
+    enabled: status === 'signedIn' && !!token,
+  });
+  // Пока ответ не пришёл — держим сплэш, а не пускаем внутрь «на секунду»: экраны
+  // чата и вакансий сразу начинают запрашивать данные, то есть обработка пошла бы
+  // раньше согласия. Ошибку сети заслоном не считаем (isLoading станет false):
+  // принять согласие всё равно нельзя, а запирать человека в приложении из-за
+  // пропавшего интернета — хуже.
+  const consentsUnknown = status === 'signedIn' && consents.isLoading;
+  const needsConsent = (consents.data?.pending.length ?? 0) > 0;
+
   return (
     <NavigationContainer theme={navTheme}>
       <RootStack.Navigator screenOptions={{ headerShown: false }}>
-        {status === 'loading' ? (
+        {status === 'loading' || consentsUnknown ? (
           <RootStack.Screen name="Splash" component={Splash} />
         ) : status === 'signedOut' ? (
           <RootStack.Screen name="Auth" component={AuthFlow} />
+        ) : needsConsent ? (
+          <RootStack.Screen name="ConsentGate" component={ConsentGateScreen} />
         ) : !onboarded ? (
           <RootStack.Screen name="Onboarding" component={OnboardingScreen} />
         ) : (
