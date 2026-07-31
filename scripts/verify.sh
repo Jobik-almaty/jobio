@@ -35,6 +35,11 @@ step "Типы и тесты backend (auth + chat + modules + админка)" \
 step "Миграции применяются и совпадают со схемой" \
   env CHECKPOINT_DISABLE=1 bash backend/scripts/check-migrations.sh
 
+# Текст согласия и его версия лежат в разных файлах. Забыть поднять версию после
+# правки текста — значит записать согласия людей на редакцию, которой они не видели.
+step "Версии правовых документов согласованы" \
+  bash scripts/check-legal.sh
+
 step "Типы приложения (app)" \
   npx --prefix app tsc --noEmit --project app/tsconfig.json
 
