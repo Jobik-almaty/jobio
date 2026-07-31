@@ -3,6 +3,7 @@
 import assert from 'node:assert';
 import { buildApp } from '../app.js';
 import { LEGAL } from '../lib/legalDocs.js';
+import { hashToken, usedTokenMarker } from '../lib/tokens.js';
 
 const app = buildApp();
 await app.ready();
@@ -61,15 +62,59 @@ check('refresh → 200', r.statusCode === 200);
 const refresh2 = r.json().refreshToken as string;
 check('refresh выдаёт новый токен (ротация)', refresh2 !== refresh1);
 
-// — Старый refresh после ротации недействителен
+// — Повтор сразу после ротации = гонка вкладок, а не кража: обе вкладки должны
+//   продолжить работать. Раньше такой повтор отзывал все сессии пользователя.
 r = await app.inject({ method: 'POST', url: '/auth/refresh', payload: { refreshToken: refresh1 } });
-check('старый refresh после ротации → 401', r.statusCode === 401);
+check('повтор старого refresh в окне гонки → 200', r.statusCode === 200);
+const refresh2b = r.json().refreshToken as string;
+check('в окне гонки выдаётся новая пара', typeof refresh2b === 'string' && refresh2b !== refresh1);
+r = await app.inject({ method: 'POST', url: '/auth/refresh', payload: { refreshToken: refresh2 } });
+check('сессия первой вкладки не отозвана', r.statusCode === 200);
+const refresh3 = r.json().refreshToken as string;
+
+// — Тот же повтор, но позже окна гонки, — считаем утечкой: отзываем ВСЕ сессии.
+//   Сдвигаем отметку ротации в прошлое, чтобы не ждать реальную минуту.
+await app.prisma.refreshToken.updateMany({
+  where: { token: usedTokenMarker(hashToken(refresh1)) },
+  data: { rotatedAt: new Date(Date.now() - 10 * 60_000) },
+});
+r = await app.inject({ method: 'POST', url: '/auth/refresh', payload: { refreshToken: refresh1 } });
+check('повтор старого refresh вне окна гонки → 401', r.statusCode === 401);
+r = await app.inject({ method: 'POST', url: '/auth/refresh', payload: { refreshToken: refresh3 } });
+check('после подозрения на кражу отозваны все сессии', r.statusCode === 401);
+
+// — Сессии, выданные до перехода на хэширование, продолжают работать.
+//   Проверка переходного кода (findRefreshRow): в базе лежит сырое значение.
+r = await app.inject({ method: 'POST', url: '/auth/login', payload: { email, password } });
+const legacyRaw = r.json().refreshToken as string;
+await app.prisma.refreshToken.update({
+  where: { token: hashToken(legacyRaw) },
+  data: { token: legacyRaw },
+});
+r = await app.inject({ method: 'POST', url: '/auth/refresh', payload: { refreshToken: legacyRaw } });
+check('старая сессия с сырым токеном в базе → 200', r.statusCode === 200);
+const afterLegacy = r.json().refreshToken as string;
+check('после ротации сырое значение из базы исчезло',
+  (await app.prisma.refreshToken.findUnique({ where: { token: legacyRaw } })) === null);
+check('новый токен хранится хэшем',
+  (await app.prisma.refreshToken.findUnique({ where: { token: hashToken(afterLegacy) } })) !== null);
 
 // — Выход отзывает refresh
-r = await app.inject({ method: 'POST', url: '/auth/logout', payload: { refreshToken: refresh2 } });
+r = await app.inject({ method: 'POST', url: '/auth/logout', payload: { refreshToken: afterLegacy } });
 check('logout → 204', r.statusCode === 204);
-r = await app.inject({ method: 'POST', url: '/auth/refresh', payload: { refreshToken: refresh2 } });
+r = await app.inject({ method: 'POST', url: '/auth/refresh', payload: { refreshToken: afterLegacy } });
 check('refresh после logout → 401', r.statusCode === 401);
+
+// — Выход по старому (сырому) токену тоже должен отзывать сессию.
+r = await app.inject({ method: 'POST', url: '/auth/login', payload: { email, password } });
+const legacyLogout = r.json().refreshToken as string;
+await app.prisma.refreshToken.update({
+  where: { token: hashToken(legacyLogout) },
+  data: { token: legacyLogout },
+});
+await app.inject({ method: 'POST', url: '/auth/logout', payload: { refreshToken: legacyLogout } });
+r = await app.inject({ method: 'POST', url: '/auth/refresh', payload: { refreshToken: legacyLogout } });
+check('logout по сырому токену отзывает сессию', r.statusCode === 401);
 
 // — OAuth-заглушка
 r = await app.inject({ method: 'POST', url: '/auth/google', payload: {} });

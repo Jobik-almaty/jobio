@@ -20,7 +20,7 @@ npm run verify:full   # то же + сборка веб-версии (перед
 
 ```bash
 npm run verify           # проверить, что ничего не сломано
-npm run test             # только тесты backend (201 проверка)
+npm run test             # только тесты backend (209 проверок)
 npm run dev:api          # backend локально (нужен Postgres в DATABASE_URL)
 npm run dev:web          # приложение в браузере
 npm run deploy:web       # выложить сайт на Vercel
@@ -69,14 +69,19 @@ npm run set-role -- email@example.com ADMIN   # выдать роль админ
    инлайн-подтверждение состоянием либо `Platform.OS === 'web' ? window.confirm : Alert.alert`.
    Пример — `app/src/screens/admin/AdminModerationScreen.tsx`.
 
-7. **Ключи этапов пути клиента (`key` в `backend/src/lib/journey.ts`) менять нельзя.**
+7. **В `backend/src/lib/tokens.ts` есть переходный код — поиск refresh-токена по сырому
+   значению (`findRefreshRow`).** Он держит живыми сессии, выданные до перехода на
+   хэширование. Удалять можно не раньше **30 августа 2026** (30 дней = TTL refresh),
+   когда все такие сессии естественно истекут. Убрать раньше — разлогинить людей.
+
+8. **Ключи этапов пути клиента (`key` в `backend/src/lib/journey.ts`) менять нельзя.**
    По ним хранится прогресс пользователей в `JourneyProgress`. Переименуешь ключ —
    у всех обнулятся отметки о пройденных этапах. Тексты этапов править можно свободно,
    ключи — нет. Страны без пути показываются как «путь готовится»; выдумывать этапы
    под страну, по которой процесс не отработан, нельзя — по ним люди принимают решение
    о переезде.
 
-8. **Схему Prisma менять только вместе с миграцией.** `backend/prisma/schema.prisma` +
+9. **Схему Prisma менять только вместе с миграцией.** `backend/prisma/schema.prisma` +
    `npx prisma migrate dev --name <что_меняем>`. На проде миграции накатываются при старте.
    Без миграции прод упадёт или молча разойдётся со схемой.
 
@@ -100,9 +105,15 @@ npm run set-role -- email@example.com ADMIN   # выдать роль админ
 
 ## Тесты
 
-201 проверка, идут на встраиваемом PGlite по TCP — Postgres и Docker на машине не нужны.
+209 проверок, идут на встраиваемом PGlite по TCP — Postgres и Docker на машине не нужны.
 `CHECKPOINT_DISABLE=1` обязателен, иначе prisma зависает на сетевой проверке.
-Наборы: `test:auth` (49), `test:chat` (17), `test:modules` (109), `test:admin` (26).
+Наборы: `test:auth` (57), `test:chat` (17), `test:modules` (109), `test:admin` (26).
+
+Тесты поднимают схему через `prisma db push`, то есть прямо из `schema.prisma` и **мимо
+миграций** — сами миграционные SQL при этом не выполняются. На проде же они накатываются
+при старте, и упавшая миграция кладёт сервер. Поэтому `npm run verify` отдельным шагом
+гоняет `backend/scripts/check-migrations.sh`: применяет всю цепочку на чистую базу и
+сверяет результат со схемой.
 
 Если тесты падают с `P1001 … :5433` — осиротевшие процессы держат порт:
 `pkill -9 -f "pglite-server|auth.flow|chat.flow|modules.flow|admin.flow"`. `npm run verify`

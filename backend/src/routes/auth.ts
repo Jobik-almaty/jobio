@@ -3,7 +3,14 @@ import type { User } from '@prisma/client';
 import { z } from 'zod';
 import { randomInt } from 'node:crypto';
 import { hashPassword, verifyPassword } from '../lib/password.js';
-import { issueTokens, hashToken, usedTokenMarker, cleanupUsedTokens } from '../lib/tokens.js';
+import {
+  issueTokens,
+  hashToken,
+  usedTokenMarker,
+  cleanupUsedTokens,
+  findRefreshRow,
+  ROTATION_GRACE_MS,
+} from '../lib/tokens.js';
 import { sendPasswordResetEmail } from '../lib/mailer.js';
 import { CONSENT_VERSION } from '../lib/legalDocs.js';
 
@@ -106,35 +113,46 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     if (!parsed.success) {
       return reply.code(400).send({ error: 'ValidationError' });
     }
-    // Ищем и сверяем по хэшу — сырой токен в БД больше не хранится (см. tokens.ts).
+    // Ищем по хэшу, а для сессий, выданных до перехода на хэширование, — по сырому
+    // значению (переходный код, см. findRefreshRow в lib/tokens.ts).
     const hash = hashToken(parsed.data.refreshToken);
-    const stored = await app.prisma.refreshToken.findUnique({ where: { token: hash } });
+    const stored = await findRefreshRow(app, parsed.data.refreshToken);
+    const expired = !!stored && stored.expiresAt < new Date();
     // Ротация одним запросом: кто первым переставил token на used-маркер — тот и
     // получает новую пару. Раздельные findUnique + update допускали гонку двух
     // вкладок, и вторая падала с ошибкой Prisma, а клиент трактовал это как
     // «сессия недействительна». Строку не удаляем, а помечаем used-маркером —
     // это даёт возможность обнаружить повторное предъявление ниже.
     const claimed =
-      stored && stored.expiresAt >= new Date()
+      stored && !expired
         ? await app.prisma.refreshToken.updateMany({
-            where: { id: stored.id, token: hash },
-            data: { token: usedTokenMarker(hash) },
+            where: { id: stored.id, token: stored.token },
+            data: { token: usedTokenMarker(hash), rotatedAt: new Date() },
           })
         : { count: 0 };
     if (!stored || claimed.count === 0) {
-      if (stored) {
-        // Найден, но истёк по TTL — это не кража, а обычная просрочка, чистим как раньше.
-        await app.prisma.refreshToken.deleteMany({ where: { id: stored.id } });
+      if (expired) {
+        // Просрочка по TTL — это не кража, чистим строку как раньше.
+        await app.prisma.refreshToken.deleteMany({ where: { id: stored!.id } });
       } else {
-        // Активной записи нет — проверяем, не помечен ли этот же токен как уже
-        // использованный при ротации. Совпадение значит, что кто-то предъявил токен,
-        // который уже был обменян на новый: либо токен утёк и им воспользовались
-        // дважды, либо это гонка клиента. В обоих случаях безопаснее отозвать все
-        // сессии пользователя и потребовать полный перелогин, чем тихо вернуть 401.
+        // Живой записи под этот токен нет (её либо не было, либо её только что
+        // переписала параллельная ротация) — проверяем used-маркер. Совпадение
+        // значит, что токен уже обменивался на новый.
         const reused = await app.prisma.refreshToken.findUnique({
           where: { token: usedTokenMarker(hash) },
         });
         if (reused) {
+          const user = await app.prisma.user.findUnique({ where: { id: reused.userId } });
+          const racing = !!reused.rotatedAt && Date.now() - reused.rotatedAt.getTime() <= ROTATION_GRACE_MS;
+          if (racing && user) {
+            // Две вкладки обновились одновременно или клиент повторил запрос после
+            // обрыва связи. Это не кража: выдаём валидную пару, сессии не трогаем.
+            // Иначе обычный ретрай на мобильной сети выкидывал бы человека со всех
+            // устройств — а восстановить доступ ему нечем, письма ещё не настроены.
+            return reply.send(await issueTokens(app, user.id, user.role));
+          }
+          // Токен предъявлен повторно уже после окна гонки — считаем утечкой и
+          // отзываем все сессии пользователя, требуя полный перелогин.
           await app.prisma.refreshToken.deleteMany({ where: { userId: reused.userId } });
           req.log.warn(
             { userId: reused.userId },
@@ -159,7 +177,11 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   app.post('/auth/logout', async (req, reply) => {
     const parsed = refreshSchema.safeParse(req.body);
     if (parsed.success) {
-      await app.prisma.refreshToken.deleteMany({ where: { token: hashToken(parsed.data.refreshToken) } });
+      // Сессии, выданные до перехода на хэширование, лежат сырым значением —
+      // выход должен отзывать и их, иначе «выйти» для них ничего не делает.
+      await app.prisma.refreshToken.deleteMany({
+        where: { token: { in: [hashToken(parsed.data.refreshToken), parsed.data.refreshToken] } },
+      });
     }
     return reply.code(204).send();
   });

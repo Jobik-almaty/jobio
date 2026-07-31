@@ -23,11 +23,17 @@ step() {
 
 # Осиротевшие процессы прошлого прогона держат порты PGlite и валят тесты
 # ошибкой P1001 — снимаем их заранее, иначе диагноз будет ложным.
-pkill -9 -f "pglite-server|auth.flow|chat.flow|modules.flow|admin.flow" 2>/dev/null || true
+pkill -9 -f "pglite-server|auth.flow|chat.flow|modules.flow|admin.flow|check-migrations" 2>/dev/null || true
 
 # CHECKPOINT_DISABLE=1 обязателен: без него prisma/npx зависают на сетевой проверке.
 step "Типы и тесты backend (auth + chat + modules + админка)" \
   env CHECKPOINT_DISABLE=1 npm --prefix backend run test:all
+
+# Тесты поднимают схему через `prisma db push`, то есть прямо из schema.prisma и
+# мимо миграций. Сами миграционные SQL при этом не выполняются ни разу, а на проде
+# они накатываются при старте — упавшая миграция кладёт сервер. Проверяем отдельно.
+step "Миграции применяются и совпадают со схемой" \
+  env CHECKPOINT_DISABLE=1 bash backend/scripts/check-migrations.sh
 
 step "Типы приложения (app)" \
   npx --prefix app tsc --noEmit --project app/tsconfig.json
