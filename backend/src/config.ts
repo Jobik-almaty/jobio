@@ -27,6 +27,10 @@ export const config = {
   // Resend — транзакционные письма (восстановление пароля). Бесплатно 3000/мес.
   resendApiKey: process.env.RESEND_API_KEY ?? '',
   mailFrom: process.env.MAIL_FROM ?? 'Jobio <onboarding@resend.dev>',
+  // Куда отправлять человека, пришедшего на адрес API за сайтом. Сайт живёт на Vercel,
+  // API — здесь; раньше этот сервер держал вторую копию сайта, и она расходилась
+  // с основной при деплое только одной из них.
+  webUrl: process.env.WEB_URL ?? 'https://jobio-five.vercel.app',
 } as const;
 
 export const isProd = config.env === 'production';

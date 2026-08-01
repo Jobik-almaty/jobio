@@ -1,8 +1,4 @@
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
-import fastifyStatic from '@fastify/static';
 import cors from '@fastify/cors';
 import sensible from '@fastify/sensible';
 import rateLimit from '@fastify/rate-limit';
@@ -95,19 +91,19 @@ export function buildApp(): FastifyInstance {
   app.register(adminRoutes);
   app.register(legalRoutes);
 
-  // Веб-версия приложения: если рядом лежит собранная статика (public/),
-  // раздаём её с этого же сервера — один сервис хостит и API, и сайт.
-  // SPA-фолбэк: любые не-API пути отдают index.html (роутинг на клиенте).
-  const webRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
-  if (existsSync(join(webRoot, 'index.html'))) {
-    app.register(fastifyStatic, { root: webRoot, wildcard: false });
-    app.setNotFoundHandler((req, reply) => {
-      if (req.method === 'GET' && !req.url.startsWith('/api')) {
-        return reply.type('text/html').sendFile('index.html');
-      }
-      return reply.code(404).send({ error: 'NotFound' });
-    });
-  }
+  // Сайт этот сервер больше не раздаёт: он живёт на Vercel, здесь только API.
+  // Раньше при каждом деплое API пересобиралась и копировалась ещё одна копия
+  // веб-приложения — она молча расходилась с основной, если задеплоить только одну
+  // сторону, и лишние минуты уходили на сборку Expo при выкатке бэкенда.
+  //
+  // Старые ссылки на адрес Railway не ломаем: браузер, пришедший сюда за страницей,
+  // отправляем на сайт. Редирект временный (302), а не постоянный: 301 браузеры
+  // кэшируют бессрочно, и вернуть раздачу отсюда стало бы невозможно.
+  app.setNotFoundHandler((req, reply) => {
+    const wantsHtml = req.method === 'GET' && (req.headers.accept ?? '').includes('text/html');
+    if (wantsHtml) return reply.redirect(config.webUrl, 302);
+    return reply.code(404).send({ error: 'NotFound' });
+  });
 
   return app;
 }

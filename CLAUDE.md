@@ -20,7 +20,7 @@ npm run verify:full   # то же + сборка веб-версии (перед
 
 ```bash
 npm run verify           # проверить, что ничего не сломано
-npm run test             # только тесты backend (218 проверок)
+npm run test             # только тесты backend (222 проверки)
 npm run dev:api          # backend локально (нужен Postgres в DATABASE_URL)
 npm run dev:web          # приложение в браузере
 npm run deploy:web       # выложить сайт на Vercel
@@ -29,6 +29,10 @@ npm run set-role -- email@example.com ADMIN   # выдать роль админ
 
 Деплой API — `git push` в `main` (Railway подхватывает автоматически, ~3 мин).
 Деплой сайта — `npm run deploy:web` (Vercel, отдельный домен).
+
+Сайт Railway больше не раздаёт: браузер, пришедший туда за страницей (`accept: text/html`),
+получает 302 на `config.webUrl` (переменная `WEB_URL`). Редирект намеренно временный —
+301 браузеры кэшируют навсегда.
 
 ## Где что живёт
 
@@ -116,9 +120,9 @@ npm run set-role -- email@example.com ADMIN   # выдать роль админ
 
 ## Тесты
 
-218 проверок, идут на встраиваемом PGlite по TCP — Postgres и Docker на машине не нужны.
+222 проверки, идут на встраиваемом PGlite по TCP — Postgres и Docker на машине не нужны.
 `CHECKPOINT_DISABLE=1` обязателен, иначе prisma зависает на сетевой проверке.
-Наборы: `test:auth` (66), `test:chat` (17), `test:modules` (109), `test:admin` (26).
+Наборы: `test:auth` (70), `test:chat` (17), `test:modules` (109), `test:admin` (26).
 
 Тесты поднимают схему через `prisma db push`, то есть прямо из `schema.prisma` и **мимо
 миграций** — сами миграционные SQL при этом не выполняются. На проде же они накатываются

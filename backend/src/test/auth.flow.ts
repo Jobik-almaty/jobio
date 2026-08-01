@@ -4,6 +4,7 @@ import assert from 'node:assert';
 import { buildApp } from '../app.js';
 import { LEGAL } from '../lib/legalDocs.js';
 import { hashToken, usedTokenMarker } from '../lib/tokens.js';
+import { config } from '../config.js';
 
 const app = buildApp();
 await app.ready();
@@ -21,8 +22,19 @@ const password = 'supersecret123';
 const consent = { acceptPersonalData: true, acceptCrossBorder: true } as const;
 const bearer = (t: string) => ({ authorization: `Bearer ${t}` });
 
+// — Адрес API больше не раздаёт сайт, но старые ссылки на него не должны ломаться:
+//   браузер уводим на сайт, а клиенты API получают честный JSON-404, а не HTML.
+let r = await app.inject({ method: 'GET', url: '/', headers: { accept: 'text/html' } });
+check('GET / из браузера → редирект на сайт', r.statusCode === 302 && r.headers.location === config.webUrl);
+r = await app.inject({ method: 'GET', url: '/какая-то/страница', headers: { accept: 'text/html' } });
+check('произвольный путь из браузера → редирект на сайт', r.statusCode === 302);
+r = await app.inject({ method: 'GET', url: '/no-such-route' });
+check('несуществующий роут без accept:text/html → 404 JSON', r.statusCode === 404 && r.json().error === 'NotFound');
+r = await app.inject({ method: 'GET', url: '/health', headers: { accept: 'text/html' } });
+check('/health не перехватывается редиректом', r.statusCode === 200 && r.json().status === 'ok');
+
 // — Регистрация
-let r = await app.inject({ method: 'POST', url: '/auth/register', payload: { email, password, ...consent } });
+r = await app.inject({ method: 'POST', url: '/auth/register', payload: { email, password, ...consent } });
 check('register → 201', r.statusCode === 201);
 const reg = r.json();
 check('register выдаёт accessToken', typeof reg.accessToken === 'string');

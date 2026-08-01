@@ -1,59 +1,98 @@
-# Деплой Jobio (веб-версия) — пошагово
+# Деплой Jobio — пошагово
 
-Один сервис на Railway хостит и API, и сайт (backend раздаёт собранную веб-статику).
-Всё уже настроено в репозитории (`railway.json`), твоя часть — три коротких шага.
+Jobio живёт на двух площадках, и это важно понимать, чтобы не запутаться:
 
-## Шаг 1. GitHub (5 мин) — код в облако
+| Что | Где | Адрес | Как обновляется |
+|---|---|---|---|
+| **Сайт** (то, что видит пользователь) | Vercel | https://jobio-five.vercel.app | командой `npm run deploy:web` |
+| **API** (сервер, база, Джобик) | Railway | https://jobio-production-65ad.up.railway.app | автоматически при `git push` |
 
-1. Зарегистрируйся / войди: https://github.com
-2. Создай репозиторий: https://github.com/new → имя `jobio`, **Private** → Create
-3. В Терминале (замени `ТВОЙ_ЛОГИН`):
-   ```bash
-   cd ~/Desktop/приложуха
-   git remote add origin https://github.com/ТВОЙ_ЛОГИН/jobio.git
-   git push -u origin main
-   ```
-   GitHub спросит логин и пароль. Вместо пароля нужен токен:
-   https://github.com/settings/tokens → Generate new token (classic) → галочка `repo` → сгенерировать и вставить.
+Раньше сайт раздавался прямо с Railway, и получалось две копии, которые расходились
+между собой. Теперь сайт только на Vercel. Если открыть адрес Railway в браузере —
+он сам перекинет на Vercel, старые ссылки не ломаются.
 
-## Шаг 2. Railway (10 мин) — запуск в интернете
+## Обычный релиз (то, что делается чаще всего)
+
+```bash
+cd ~/Desktop/Рабочие\ папки/jobio && npm run verify
+```
+
+Если все проверки зелёные — выкатывай.
+
+**1. API (сервер):**
+
+```bash
+cd ~/Desktop/Рабочие\ папки/jobio && git push
+```
+
+Railway сам увидит новый коммит, соберёт и перезапустит сервер. Занимает 2–4 минуты.
+Следить можно на https://railway.app → проект jobio → вкладка Deployments.
+
+**2. Сайт:**
+
+```bash
+cd ~/Desktop/Рабочие\ папки/jobio && npm run deploy:web
+```
+
+Команда соберёт приложение и загрузит его на Vercel. В конце покажет ссылку.
+
+**3. Проверка (обязательно):**
+
+```bash
+curl -s https://jobio-production-65ad.up.railway.app/health
+```
+
+Должен ответить `{"status":"ok","database":true,...}`. Потом открой
+https://jobio-five.vercel.app в браузере и зайди под своим аккаунтом.
+
+> Если менялась структура базы (файлы в `backend/prisma/migrations/`) — Railway
+> применит миграции сам при старте. Отдельно ничего делать не нужно.
+
+---
+
+## Первичная настройка (уже сделана, нужна только при переезде на новый аккаунт)
+
+### GitHub
+
+Репозиторий: https://github.com/Jobik-almaty/jobio (приватный).
+
+### Railway — сервер
 
 1. https://railway.app → Login with GitHub
-2. New Project → **Deploy from GitHub repo** → выбери `jobio`
-   (Railway попросит доступ к репозиторию — разреши)
-3. В сервисе открой вкладку **Variables** и добавь (значения — из `backend/.env` на твоём Маке):
-   | Переменная | Откуда |
+2. New Project → **Deploy from GitHub repo** → выбрать `jobio`
+3. Вкладка **Variables** — переменные:
+
+   | Переменная | Откуда взять |
    |---|---|
-   | `DATABASE_URL` | из backend/.env (Neon) |
-   | `JWT_SECRET` | **новый!** выполни `openssl rand -base64 48` и вставь результат |
-   | `ANTHROPIC_API_KEY` | из backend/.env |
-   | `RESEND_API_KEY` | resend.com → API Keys (см. шаг 3) |
-   | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | developer.adzuna.com (опционально) |
+   | `DATABASE_URL` | Neon (console.neon.tech → проект → Connection string) |
+   | `JWT_SECRET` | сгенерировать: `openssl rand -base64 48` |
+   | `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys |
+   | `RESEND_API_KEY` | resend.com → API Keys (нужен для восстановления пароля) |
+   | `WEB_URL` | адрес сайта на Vercel, например `https://jobio-five.vercel.app` |
    | `NODE_ENV` | `production` |
-4. Вкладка **Settings → Networking → Generate Domain** — получишь ссылку вида
-   `jobio-production-xxxx.up.railway.app`. **Это и есть сайт.**
+   | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | developer.adzuna.com (необязательно) |
 
-Дальше при каждом `git push` Railway пересобирает и обновляет сайт сам.
+4. **Settings → Networking → Generate Domain** — получишь адрес API.
 
-## Шаг 3. Ключи сервисов (по 5 мин, бесплатно)
+### Vercel — сайт
 
-- **Resend** (письма восстановления пароля): https://resend.com → Sign up →
-  API Keys → Create → вставить в Railway Variables как `RESEND_API_KEY`.
-- **Adzuna** (вакансии вне IT): https://developer.adzuna.com → Register →
-  получишь `app_id` и `app_key` → в Railway Variables.
-
-## Проверка после деплоя
-
-1. Открой `https://<твой-домен>/health` — должен ответить `{"status":"ok",...}`
-2. Открой сам домен — сайт Jobio, зарегистрируйся, напиши Джобику.
-3. «Забыли пароль?» — письмо должно прийти на почту (если ключ Resend задан).
+1. https://vercel.com → Login with GitHub
+2. Первый деплой делается из папки проекта командой `npm run deploy:web` —
+   Vercel сам спросит, в какой проект класть, и запомнит ответ.
+3. В настройках проекта на Vercel должна быть переменная `EXPO_PUBLIC_API_URL`
+   с адресом API на Railway — иначе сайт не найдёт сервер.
 
 ## Стоимость
 
-Railway ~$5/мес (Hobby). Neon, Resend, Adzuna — бесплатные тиры.
+Railway ~$5/мес (Hobby). Vercel, Neon, Resend, Adzuna — бесплатные тарифы.
 
-## Локальная пересборка веб-статики (для разработки)
+## Если что-то пошло не так
 
-```bash
-./scripts/build-web.sh   # соберёт app → backend/public
-```
+- **Сайт открывается, но всё пустое / ошибка «нет связи»** — API лежит или у сайта
+  неверный `EXPO_PUBLIC_API_URL`. Проверь `/health` (см. выше).
+- **`/health` отвечает `"database": false`** — проблема с Neon, а не с кодом.
+  Открой console.neon.tech и посмотри, не спит ли база и не кончился ли лимит.
+- **Railway показывает Failed на деплое** — открой лог сборки, там красным написана
+  причина. Чаще всего это ошибка TypeScript, которую поймал бы `npm run verify` до пуша.
+- **Откатиться назад** — Railway → Deployments → нужный предыдущий деплой → Redeploy.
+  На Vercel аналогично: Deployments → предыдущий → Promote to Production.

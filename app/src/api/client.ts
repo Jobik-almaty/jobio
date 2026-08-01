@@ -2,7 +2,9 @@
 // Базовый URL, по приоритету:
 //   1) EXPO_PUBLIC_API_URL (задаётся при сборке под прод),
 //   2) app.json → expo.extra.apiUrl (dev-значение, localhost),
-//   3) на вебе — тот же origin, что и сайт (backend раздаёт статику сам).
+//   3) на вебе — тот же origin, что и сайт (устаревший запасной вариант с тех
+//      времён, когда backend раздавал сайт сам; теперь сайт на Vercel, и этот
+//      путь означает, что переменную забыли задать — ниже про это предупреждение).
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 
