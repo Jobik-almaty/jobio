@@ -1,10 +1,14 @@
 import { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { Button, Field, Screen, Subtitle, Title } from '../ui';
+import { Button, ErrorText, Field, Screen, Subtitle, Title } from '../ui';
 import { useAuth } from '../../store/auth';
 import { completeOnboarding as completeOnboardingApi, patchOnboarding } from '../../api/profile';
 import { humanError } from '../../lib/errors';
 import { colors, font, radius, spacing } from '../../theme';
+
+// Те же два формата, что принимает сервер (backend/src/routes/onboarding.ts).
+// Свободный текст вроде «09.2026» он не разбирает и поле не сохраняет.
+const MOVE_DATE_RE = /^\d{4}-\d{2}(?:-\d{2})?$/;
 
 const STEPS = [
   { key: 'goal', title: 'Цель переезда', hint: 'Зачем переезжаешь — от этого зависят виза и план' },
@@ -125,7 +129,12 @@ export function OnboardingScreen() {
         {current.key === 'budget' && (
           <>
             <Field placeholder="Бюджет на первые месяцы ($)" value={relocationBudget} onChangeText={setRelocationBudget} keyboardType="numeric" />
-            <Field placeholder="Планируемая дата (напр. 2026-09)" value={targetMoveDate} onChangeText={setTargetMoveDate} />
+            <Field placeholder="Планируемая дата: 2026-09 или 2026-09-15" value={targetMoveDate} onChangeText={setTargetMoveDate} />
+            {/* Сервер принимает только эти два формата — предупредить лучше сразу,
+                иначе поле молча не сохранится, и человек об этом не узнает. */}
+            {targetMoveDate.trim().length > 0 && !MOVE_DATE_RE.test(targetMoveDate.trim()) && (
+              <ErrorText>Дату нужно указать как 2026-09 (год-месяц) или 2026-09-15. Иначе она не сохранится.</ErrorText>
+            )}
           </>
         )}
       </ScrollView>

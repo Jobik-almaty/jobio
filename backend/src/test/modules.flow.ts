@@ -49,6 +49,32 @@ r = await get('/profile');
 check('профиль получил goal из онбординга', r.json().profile.goal === 'WORK');
 check('профиль получил targetCountry', r.json().profile.targetCountry === 'DE');
 
+// — Дата переезда вводится текстом, и на проде это роняло завершение онбординга:
+//   «09.2026» превращалось в Invalid Date и уходило в Prisma (500), а «сентябрь 2026»
+//   молча записывалось как 31 декабря 2025. Ни то ни другое до базы доходить не должно.
+r = await patch('/onboarding', { answers: { targetMoveDate: '09.2026' } });
+check('PATCH принимает дату как есть (это черновик ответов)', r.statusCode === 200);
+r = await post('/onboarding/complete', {});
+check('complete с неразобранной датой → не 500', r.statusCode === 200);
+r = await get('/profile');
+check('неразобранная дата в профиль не попала', r.json().profile.targetMoveDate === null);
+
+r = await patch('/onboarding', { answers: { targetMoveDate: 'сентябрь 2026' } });
+r = await post('/onboarding/complete', {});
+check('дата словами тоже не записывается', r.statusCode === 200);
+r = await get('/profile');
+check('вольный текст не превратился в чужую дату', r.json().profile.targetMoveDate === null);
+
+r = await patch('/onboarding', { answers: { targetMoveDate: '2026-09' } });
+r = await post('/onboarding/complete', {});
+r = await get('/profile');
+check('месяц в формате 2026-09 разбирается', (r.json().profile.targetMoveDate ?? '').startsWith('2026-09-01'));
+
+r = await patch('/onboarding', { answers: { targetMoveDate: '2026-09-15' } });
+r = await post('/onboarding/complete', {});
+r = await get('/profile');
+check('полная дата тоже разбирается', (r.json().profile.targetMoveDate ?? '').startsWith('2026-09-15'));
+
 // ─── ПРОФИЛЬ ──────────────────────────────────────────────
 console.log('— Профиль');
 r = await patch('/profile', { occupation: 'Backend Developer', skills: ['Node.js', 'PostgreSQL'], salaryMin: 4000 });
