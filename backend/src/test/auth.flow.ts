@@ -1,12 +1,29 @@
 // Сквозной сценарий аутентификации через fastify.inject (без реальной сети).
 // Требует поднятого pglite-server и применённой схемы (см. scripts/test-auth.sh).
 import assert from 'node:assert';
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { buildApp } from '../app.js';
 import { LEGAL } from '../lib/legalDocs.js';
 import { hashToken, usedTokenMarker } from '../lib/tokens.js';
+import { createVerifierWithKeys } from '../lib/oauth.js';
 import { config } from '../config.js';
 
-const app = buildApp();
+// Вход через провайдера проверяется целиком, включая настоящую проверку подписи:
+// подменяется только источник ключей — вместо ключей Google берутся локальные.
+// Так тест ловит и подделанный audience, и просроченный токен, и чужую подпись.
+const { publicKey, privateKey } = await generateKeyPair('RS256', { extractable: true });
+const providerJwks = createLocalJWKSet({
+  keys: [{ ...(await exportJWK(publicKey)), kid: 'provider-key', alg: 'RS256' }],
+});
+// Ключ постороннего, который попробует подписать токен сам.
+const impostor = await generateKeyPair('RS256', { extractable: true });
+
+const app = buildApp({
+  verifyOidc: createVerifierWithKeys(
+    { google: config.googleClientId, apple: config.appleClientId },
+    () => providerJwks,
+  ),
+});
 await app.ready();
 
 let passed = 0;
@@ -128,9 +145,9 @@ await app.inject({ method: 'POST', url: '/auth/logout', payload: { refreshToken:
 r = await app.inject({ method: 'POST', url: '/auth/refresh', payload: { refreshToken: legacyLogout } });
 check('logout по сырому токену отзывает сессию', r.statusCode === 401);
 
-// — OAuth-заглушка
-r = await app.inject({ method: 'POST', url: '/auth/google', payload: {} });
-check('google заглушка → 501', r.statusCode === 501);
+// — Вход по телефону пока заглушка
+r = await app.inject({ method: 'POST', url: '/auth/phone/request', payload: {} });
+check('вход по телефону → 501 (заглушка)', r.statusCode === 501);
 
 // ── Согласия на обработку персональных данных (закон РК № 94-V) ──
 type ConsentRow = { kind: string; documentVersion: string; acceptedAt: string; revokedAt: string | null };
@@ -313,6 +330,121 @@ r = await app.inject({ method: 'POST', url: '/auth/login', payload: { email, pas
 check('login со старым паролем → 401', r.statusCode === 401);
 r = await app.inject({ method: 'POST', url: '/auth/login', payload: { email, password: 'brandnewpass1' } });
 check('login с новым паролем → 200', r.statusCode === 200);
+
+// ── Вход через провайдера (Google настроен, Apple выключен) ─
+type TokenOpts = {
+  sub?: string;
+  email?: string | null;
+  emailVerified?: unknown;
+  audience?: string;
+  issuer?: string;
+  expired?: boolean;
+  key?: typeof privateKey;
+};
+
+async function providerToken(o: TokenOpts = {}): Promise<string> {
+  const claims: Record<string, unknown> = {};
+  if (o.email !== null) claims.email = o.email ?? 'oauth-default@jobio.test';
+  claims.email_verified = 'emailVerified' in o ? o.emailVerified : true;
+  return new SignJWT(claims)
+    .setProtectedHeader({ alg: 'RS256', kid: 'provider-key' })
+    .setIssuer(o.issuer ?? 'https://accounts.google.com')
+    .setAudience(o.audience ?? config.googleClientId)
+    .setSubject(o.sub ?? 'google-sub-default')
+    .setIssuedAt()
+    // Просроченный токен: срок в прошлом, но подпись настоящая — отказать должна
+    // именно проверка срока.
+    .setExpirationTime(o.expired ? '-1h' : '1h')
+    .sign(o.key ?? privateKey);
+}
+
+const googleSignIn = (payload: Record<string, unknown>) =>
+  app.inject({ method: 'POST', url: '/auth/google', payload });
+
+check('тестовый GOOGLE_CLIENT_ID задан', config.googleClientId.length > 0);
+
+r = await app.inject({ method: 'POST', url: '/auth/apple', payload: { idToken: await providerToken() } });
+check('вход через невключённого провайдера → 501', r.statusCode === 501 && r.json().error === 'ProviderNotConfigured');
+
+r = await googleSignIn({});
+check('google без idToken → 400', r.statusCode === 400);
+
+r = await googleSignIn({ idToken: await providerToken({ key: impostor.privateKey }) });
+check('токен подписан чужим ключом → 401', r.statusCode === 401 && r.json().error === 'InvalidProviderToken');
+
+r = await googleSignIn({ idToken: await providerToken({ audience: 'чужое-приложение.apps.googleusercontent.com' }) });
+check('токен выпущен для другого приложения → 401', r.statusCode === 401);
+
+r = await googleSignIn({ idToken: await providerToken({ issuer: 'https://зло.example' }) });
+check('токен от постороннего issuer → 401', r.statusCode === 401);
+
+r = await googleSignIn({ idToken: await providerToken({ expired: true }) });
+check('просроченный токен → 401', r.statusCode === 401);
+
+r = await googleSignIn({ idToken: 'не-jwt-вовсе' });
+check('мусор вместо токена → 401', r.statusCode === 401);
+
+// — Новый человек: без согласий аккаунт не создаётся
+const gEmail = `google_${Date.now()}@jobio.test`;
+const gSub = `google-sub-${Date.now()}`;
+const gToken = await providerToken({ sub: gSub, email: gEmail });
+
+r = await googleSignIn({ idToken: gToken });
+check('первый вход без согласий → 428', r.statusCode === 428 && r.json().error === 'ConsentRequired');
+r = await googleSignIn({ idToken: gToken, acceptPersonalData: true });
+check('одного согласия мало → 428', r.statusCode === 428);
+r = await googleSignIn({ idToken: gToken });
+check('аккаунт при отказе так и не создан (снова 428)', r.statusCode === 428);
+
+// — С обоими согласиями аккаунт создаётся
+r = await googleSignIn({ idToken: gToken, ...consent });
+check('первый вход с согласиями → 201', r.statusCode === 201);
+const gUser = r.json();
+check('email взят из токена провайдера', gUser.user.email === gEmail);
+check('выданы токены сессии', typeof gUser.accessToken === 'string' && typeof gUser.refreshToken === 'string');
+
+r = await app.inject({ method: 'GET', url: '/legal/consents', headers: bearer(gUser.accessToken) });
+check('согласия записаны — заслон не потребуется', r.statusCode === 200 && r.json().pending.length === 0);
+
+// — Повторный вход узнаёт того же человека, а не заводит второго
+r = await googleSignIn({ idToken: await providerToken({ sub: gSub, email: gEmail }) });
+check('повторный вход → 200 (не создаёт второй аккаунт)', r.statusCode === 200);
+check('тот же пользователь', r.json().user.id === gUser.user.id);
+
+// — Смена email на стороне провайдера не создаёт дубль: узнаём по sub
+r = await googleSignIn({ idToken: await providerToken({ sub: gSub, email: `new_${gEmail}` }) });
+check('sub важнее email: тот же аккаунт', r.statusCode === 200 && r.json().user.id === gUser.user.id);
+
+// — У аккаунта из провайдера нет пароля, войти по нему нельзя
+r = await app.inject({ method: 'POST', url: '/auth/login', payload: { email: gEmail, password: 'какой-нибудь-пароль' } });
+check('вход по паролю в аккаунт без пароля → 401', r.statusCode === 401);
+
+// — Неподтверждённый провайдером email не даёт ни привязки, ни аккаунта
+r = await googleSignIn({
+  idToken: await providerToken({ sub: `unverified-${Date.now()}`, email: `unv_${Date.now()}@jobio.test`, emailVerified: false }),
+  ...consent,
+});
+check('email не подтверждён провайдером → 403', r.statusCode === 403 && r.json().error === 'EmailNotVerified');
+
+r = await googleSignIn({ idToken: await providerToken({ sub: `noemail-${Date.now()}`, email: null }), ...consent });
+check('токен без email → 403', r.statusCode === 403);
+
+// — Привязка к аккаунту, заведённому раньше по паролю: вход в него, а не новый аккаунт
+const linkSub = `google-link-${Date.now()}`;
+r = await googleSignIn({ idToken: await providerToken({ sub: linkSub, email }) });
+check('вход через провайдера в существующий email-аккаунт → 200', r.statusCode === 200);
+check('это тот самый аккаунт, а не новый', r.json().user.id === reg.user.id);
+
+r = await googleSignIn({ idToken: await providerToken({ sub: linkSub, email }) });
+check('привязка сохранена — повторный вход тоже 200', r.statusCode === 200 && r.json().user.id === reg.user.id);
+
+// — Второй аккаунт провайдера на тот же email привязку не перехватывает
+r = await googleSignIn({ idToken: await providerToken({ sub: `other-${Date.now()}`, email }) });
+check('чужая привязка не перезаписывается → 409', r.statusCode === 409 && r.json().error === 'AlreadyLinked');
+
+// — Пароль у привязанного аккаунта продолжает работать
+r = await app.inject({ method: 'POST', url: '/auth/login', payload: { email, password: 'brandnewpass1' } });
+check('после привязки вход по паролю сохраняется', r.statusCode === 200);
 
 // ── Rate-limit: перебор паролей упирается в 429 ─────────────
 let limited = false;

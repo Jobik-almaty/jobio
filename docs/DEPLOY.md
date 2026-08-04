@@ -69,6 +69,8 @@ https://jobio-five.vercel.app в браузере и зайди под свои�
    | `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys |
    | `RESEND_API_KEY` | resend.com → API Keys (нужен для восстановления пароля) |
    | `WEB_URL` | адрес сайта на Vercel, например `https://jobio-five.vercel.app` |
+   | `GOOGLE_CLIENT_ID` | вход через Google (см. раздел ниже). Пусто → кнопки нет |
+   | `APPLE_CLIENT_ID` | вход через Apple. Нужен платный Apple Developer Program |
    | `NODE_ENV` | `production` |
    | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | developer.adzuna.com (необязательно) |
 
@@ -82,9 +84,36 @@ https://jobio-five.vercel.app в браузере и зайди под свои�
 3. В настройках проекта на Vercel должна быть переменная `EXPO_PUBLIC_API_URL`
    с адресом API на Railway — иначе сайт не найдёт сервер.
 
+## Вход через Google (бесплатно, ~10 минут)
+
+Пока эти два значения не заданы, кнопка «Продолжить с Google» просто не появляется —
+приложение работает как раньше, по email и паролю. Ничего не сломается.
+
+1. Открой https://console.cloud.google.com и войди своим Google-аккаунтом.
+2. Сверху выбери проект или создай новый (кнопка **New Project**, имя — `Jobio`).
+3. Слева **APIs & Services → OAuth consent screen**. Заполни: тип **External**,
+   название приложения `Jobio`, свою почту для поддержки и для разработчика. Сохрани.
+4. Слева **APIs & Services → Credentials → Create credentials → OAuth client ID**.
+   Тип приложения — **Web application**, имя любое.
+5. В блоке **Authorized JavaScript origins** нажми **Add URI** и добавь два адреса:
+   - `https://jobio-five.vercel.app`
+   - `http://localhost:8081` (нужен, только чтобы вход работал при разработке)
+6. Нажми **Create**. Google покажет **Client ID** — длинную строку, оканчивающуюся
+   на `.apps.googleusercontent.com`. Это не секрет, его видно в браузере у любого.
+7. Вставь это значение в двух местах:
+   - Railway → сервис `jobio` → **Variables** → `GOOGLE_CLIENT_ID`
+   - Vercel → проект сайта → **Settings → Environment Variables** →
+     `EXPO_PUBLIC_GOOGLE_CLIENT_ID` (то же самое значение)
+8. Railway передеплой сделает сам. Сайт нужно пересобрать: `npm run deploy:web`.
+
+**Вход через Apple** устроен так же, но требует платного Apple Developer Program
+($99/год) — там создаётся **Services ID**, и его значение идёт в `APPLE_CLIENT_ID`.
+Пока подписки нет, эта кнопка не появится.
+
 ## Стоимость
 
-Railway ~$5/мес (Hobby). Vercel, Neon, Resend, Adzuna — бесплатные тарифы.
+Railway ~$5/мес (Hobby). Vercel, Neon, Resend, Adzuna, вход через Google —
+бесплатные тарифы.
 
 ## Если что-то пошло не так
 

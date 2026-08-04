@@ -29,6 +29,11 @@ type AuthState = {
   bootstrap: () => Promise<void>;
   signUp: (email: string, password: string, consents: authApi.Consents, locale?: Locale) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
+  signInWithProvider: (
+    provider: 'google' | 'apple',
+    idToken: string,
+    consents?: authApi.Consents,
+  ) => Promise<void>;
   resetPassword: (email: string, code: string, newPassword: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshSession: () => Promise<string | null>;
@@ -84,6 +89,15 @@ export const useAuth = create<AuthState>((set) => ({
 
   signIn: async (email, password) => {
     const res = await authApi.login(email, password);
+    await saveTokens(res.accessToken, res.refreshToken);
+    const onboarded = await fetchOnboarded(res.accessToken);
+    set({ status: 'signedIn', user: res.user, accessToken: res.accessToken, onboarded });
+  },
+
+  // Вход через Google/Apple. Сервер сам решает, вход это или регистрация: аккаунт
+  // ищется по идентификатору у провайдера, затем по подтверждённому email.
+  signInWithProvider: async (provider, idToken, consents) => {
+    const res = await authApi.providerSignIn(provider, idToken, consents);
     await saveTokens(res.accessToken, res.refreshToken);
     const onboarded = await fetchOnboarded(res.accessToken);
     set({ status: 'signedIn', user: res.user, accessToken: res.accessToken, onboarded });

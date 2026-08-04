@@ -32,6 +32,30 @@ export function login(email: string, password: string) {
   return api<AuthResponse>('/auth/login', { method: 'POST', body: { email, password } });
 }
 
+/**
+ * Вход через провайдера: idToken получен у Google/Apple в браузере, подпись
+ * проверяет сервер. Согласия нужны только когда аккаунта ещё нет — если их не
+ * передать, сервер ответит 428, и мы попросим человека поставить галочки.
+ * Отправляем только выставленные согласия: `false` сервер считает ошибкой запроса,
+ * а не отказом (согласие обязано быть осознанным действием).
+ */
+export function providerSignIn(
+  provider: 'google' | 'apple',
+  idToken: string,
+  consents?: Consents,
+  locale?: Locale,
+) {
+  return api<AuthResponse>(`/auth/${provider}`, {
+    method: 'POST',
+    body: {
+      idToken,
+      locale,
+      ...(consents?.acceptPersonalData ? { acceptPersonalData: true } : {}),
+      ...(consents?.acceptCrossBorder ? { acceptCrossBorder: true } : {}),
+    },
+  });
+}
+
 export function fetchMe(token: string) {
   return api<{ user: AuthUser }>('/auth/me', { token });
 }

@@ -27,6 +27,12 @@ export const config = {
   // Resend — транзакционные письма (восстановление пароля). Бесплатно 3000/мес.
   resendApiKey: process.env.RESEND_API_KEY ?? '',
   mailFrom: process.env.MAIL_FROM ?? 'Jobio <onboarding@resend.dev>',
+  // Вход через провайдеров. Client ID — публичный идентификатор приложения, не секрет:
+  // он всё равно виден в браузере. Пустое значение = кнопка провайдера выключена,
+  // роут честно отвечает 501. Google: console.cloud.google.com → Credentials →
+  // OAuth client ID (Web application). Apple: Services ID (нужен Apple Developer Program).
+  googleClientId: process.env.GOOGLE_CLIENT_ID ?? '',
+  appleClientId: process.env.APPLE_CLIENT_ID ?? '',
   // Куда отправлять человека, пришедшего на адрес API за сайтом. Сайт живёт на Vercel,
   // API — здесь; раньше этот сервер держал вторую копию сайта, и она расходилась
   // с основной при деплое только одной из них.

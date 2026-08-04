@@ -22,8 +22,14 @@ import { subscriptionRoutes } from './routes/subscription.js';
 import { packagesRoutes } from './routes/packages.js';
 import { adminRoutes } from './routes/admin.js';
 import { legalRoutes } from './routes/legal.js';
+import { createOidcVerifier, type OidcVerifier } from './lib/oauth.js';
 
-export function buildApp(): FastifyInstance {
+export type BuildAppOptions = {
+  /** Подменяется в тестах на верификатор с локальными ключами (см. lib/oauth.ts). */
+  verifyOidc?: OidcVerifier;
+};
+
+export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const app = Fastify({
     // 15 МБ — под загрузку документов как base64 data-URI (паспорт/диплом).
     // При переходе на S3/R2 тело снова станет лёгким (только ссылка), лимит можно вернуть.
@@ -75,7 +81,11 @@ export function buildApp(): FastifyInstance {
 
   // Маршруты
   app.register(healthRoutes);
-  app.register(authRoutes);
+  app.register(authRoutes, {
+    verifyOidc:
+      opts.verifyOidc ??
+      createOidcVerifier({ google: config.googleClientId, apple: config.appleClientId }),
+  });
   app.register(chatRoutes);
   app.register(profileRoutes);
   app.register(onboardingRoutes);

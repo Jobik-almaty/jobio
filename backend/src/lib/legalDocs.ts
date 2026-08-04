@@ -12,10 +12,10 @@ import type { ConsentKind } from '@prisma/client';
 // по ст. 16 это самостоятельное согласие, и его текст (состав получателей за границей)
 // меняется независимо от политики — значит и версионироваться должен независимо.
 export const LEGAL = {
-  privacyPolicyVersion: '2026-07-31',
-  personalDataConsentVersion: '2026-07-31',
-  crossBorderConsentVersion: '2026-07-31',
-  updatedAt: '2026-07-31',
+  privacyPolicyVersion: '2026-08-01',
+  personalDataConsentVersion: '2026-08-01',
+  crossBorderConsentVersion: '2026-08-01',
+  updatedAt: '2026-08-01',
 } as const;
 
 // Какую версию документа фиксировать для каждого вида согласия. Через эту карту

@@ -7,6 +7,11 @@ cd "$(dirname "$0")/.."
 PORT=5433
 export DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:${PORT}/postgres?sslmode=disable&connection_limit=1"
 export NODE_ENV=test
+# Google настроен, Apple — намеренно нет: так в одном прогоне проверяются и рабочий
+# вход через провайдера, и честный отказ у выключенного. Значение должно совпадать
+# с TEST_GOOGLE_CLIENT_ID в auth.flow.ts — это audience подписываемых там токенов.
+export GOOGLE_CLIENT_ID="jobio-test.apps.googleusercontent.com"
+unset APPLE_CLIENT_ID
 
 echo "▶ Поднимаю встраиваемый Postgres (PGlite) на :${PORT}"
 npx tsx src/test/pglite-server.ts &
